@@ -1,0 +1,39 @@
+# ---- 构建产物与依赖 ----
+target/
+dist/
+node_modules/
+*.class
+
+# ---- IDE / 编辑器 ----
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+*.swp
+
+# ---- 本地环境与密钥 ----
+.env
+.env.*
+application-local.yaml
+application-local.yml
+
+# ---- 运行时数据 ----
+uploads/
+logs/
+*.log
+*.pid
+
+# ---- 操作系统 ----
+.DS_Store
+Thumbs.db
+
+# ---- 工作区 / Agent 数据 ----
+.workbuddy/
+
+# ---- QA 临时产物 ----
+qa/_chrome_profile*/
+qa/screenshots/
+qa/ui_shots/
+qa/*.log
+qa/*_results.json
