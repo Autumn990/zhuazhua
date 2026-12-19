@@ -1,0 +1,89 @@
+<template>
+  <div v-if="home" class="home-wrap">
+    <div class="uh-hero">
+      <div class="row-between">
+        <div style="display:flex;align-items:center;gap:12px">
+          <div class="av">{{ (home.nickname || '爪').slice(0, 1) }}</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:6px">
+              <strong style="font-size:18px">{{ home.nickname }}</strong>
+              <span class="cert-tag">已认证领养人</span>
+            </div>
+            <div class="muted" style="font-size:12px;margin-top:3px">📍 {{ home.city || '未设置城市' }}</div>
+          </div>
+        </div>
+        <button v-if="me?.userId !== home.id" class="f-btn" :class="{ on: home.followed }" @click="toggleFollow">
+          {{ home.followed ? '已关注' : '+ 关注' }}
+        </button>
+      </div>
+      <div class="secondary" style="font-size:12px;margin:10px 0 8px">{{ home.bio || '两只毛孩子的铲屎官，支持领养代替购买' }}</div>
+      <div class="inline-stats">
+        <span><strong class="num">{{ home.followerCount || 0 }}</strong> 粉丝</span>
+        <span class="muted">·</span>
+        <router-link :to="`/pages/user/follows?uid=${home.id}&type=following`"><strong class="num">{{ home.followingCount || 0 }}</strong> 关注</router-link>
+        <span class="muted">·</span>
+        <span><strong class="num">{{ home.postCount || 0 }}</strong> 动态</span>
+      </div>
+    </div>
+
+    <div class="mp-page">
+      <div class="tab-underline">
+        <span class="utab active">动态 ({{ home.postCount || 0 }})</span>
+      </div>
+      <div v-if="posts.length" class="post-2col">
+        <router-link v-for="p in posts" :key="p.id" :to="`/pages/community/detail?id=${p.id}`" class="p2-card">
+          <img :src="p.cover || (p.images && p.images[0]) || '/static/pet/orange.jpg'" class="p2-img" alt="" />
+          <div class="p2-body">
+            <div class="p2-txt">{{ excerpt(p.content, 40) }}</div>
+            <div class="row-between muted" style="font-size:11px;margin-top:6px">
+              <span>{{ home.nickname }}</span>
+              <span>♡ {{ p.likeCount }}</span>
+            </div>
+          </div>
+        </router-link>
+      </div>
+      <div v-else class="empty">暂无动态</div>
+    </div>
+  </div>
+</template>
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import http, { getUser } from '@/utils/request'
+import { excerpt } from '@/utils/text'
+
+const route = useRoute()
+const me = getUser()
+const home = ref(null)
+const posts = ref([])
+
+onMounted(async () => {
+  const uid = route.query.id || me?.userId || 3
+  home.value = await http.get(`/api/users/${uid}/home`)
+  const res = await http.get(`/api/users/${uid}/posts`)
+  posts.value = res.list || []
+})
+
+async function toggleFollow() {
+  if (home.value.followed) { await http.delete(`/api/follow/${home.value.id}`); home.value.followed = false }
+  else { await http.post(`/api/follow/${home.value.id}`); home.value.followed = true }
+}
+</script>
+
+<style scoped>
+.uh-hero { background: linear-gradient(180deg, #FDE8D3 0%, #FFF8F0 100%); padding: 14px 14px 12px; }
+.av { width: 62px; height: 62px; border-radius: 50%; background: #fff; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: var(--color-primary-active); box-shadow: var(--shadow-sm); }
+.cert-tag { padding: 1px 7px; border-radius: 999px; background: var(--color-primary); color: #fff; font-size: 10px; font-weight: 600; }
+.f-btn { padding: 6px 14px; border-radius: 999px; border: none; background: var(--color-brand-green); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
+.f-btn.on { background: #E9ECEA; color: var(--color-text-secondary); }
+.inline-stats { display: flex; gap: 10px; font-size: 13px; color: var(--color-text-secondary); }
+.inline-stats strong { color: var(--color-text-primary); }
+.tab-underline { border-bottom: 1px solid var(--color-border-default); margin-bottom: 12px; padding-bottom: 8px; }
+.utab.active { color: var(--color-primary); font-weight: 700; border-bottom: 2.5px solid var(--color-primary); padding-bottom: 8px; }
+.post-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.p2-card { background: #fff; border-radius: 14px; overflow: hidden; border: 1px solid var(--color-border-default); }
+.p2-img { width: 100%; height: 118px; object-fit: cover; object-position: center 22%; display: block; }
+.p2-body { padding: 8px 10px; }
+.p2-txt { font-size: 12px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+</style>

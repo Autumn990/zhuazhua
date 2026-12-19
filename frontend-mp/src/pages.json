@@ -1,0 +1,49 @@
+{
+  "pages": [
+    { "path": "pages/index/index", "style": { "navigationBarTitleText": "爪爪星球" } },
+    { "path": "pages/search/index", "style": { "navigationBarTitleText": "搜索" } },
+    { "path": "pages/pet/list", "style": { "navigationBarTitleText": "宠物领养" } },
+    { "path": "pages/pet/detail", "style": { "navigationBarTitleText": "宠物详情" } },
+    { "path": "pages/pet/notice", "style": { "navigationBarTitleText": "领养须知" } },
+    { "path": "pages/pet/publish", "style": { "navigationBarTitleText": "发布送养" } },
+    { "path": "pages/adoption/form", "style": { "navigationBarTitleText": "领养申请" } },
+    { "path": "pages/adoption/progress", "style": { "navigationBarTitleText": "领养进度" } },
+    { "path": "pages/flash/index", "style": { "navigationBarTitleText": "公益抢购" } },
+    { "path": "pages/flash/detail", "style": { "navigationBarTitleText": "商品详情" } },
+    { "path": "pages/flash/result", "style": { "navigationBarTitleText": "抢购结果" } },
+    { "path": "pages/supply/index", "style": { "navigationBarTitleText": "宠物用品" } },
+    { "path": "pages/supply/detail", "style": { "navigationBarTitleText": "用品详情" } },
+    { "path": "pages/supply/orders", "style": { "navigationBarTitleText": "用品订单" } },
+    { "path": "pages/order/list", "style": { "navigationBarTitleText": "公益订单" } },
+    { "path": "pages/community/index", "style": { "navigationBarTitleText": "同城社区" } },
+    { "path": "pages/community/detail", "style": { "navigationBarTitleText": "动态详情" } },
+    { "path": "pages/community/publish", "style": { "navigationBarTitleText": "发布动态" } },
+    { "path": "pages/user/home", "style": { "navigationBarTitleText": "用户主页" } },
+    { "path": "pages/user/follows", "style": { "navigationBarTitleText": "关注列表" } },
+    { "path": "pages/user/profile", "style": { "navigationBarTitleText": "个人中心" } },
+    { "path": "pages/user/sign", "style": { "navigationBarTitleText": "每日签到" } },
+    { "path": "pages/user/edit", "style": { "navigationBarTitleText": "编辑资料" } },
+    { "path": "pages/user/messages", "style": { "navigationBarTitleText": "消息中心" } },
+    { "path": "pages/user/my-pets", "style": { "navigationBarTitleText": "我的发布" } },
+    { "path": "pages/user/login", "style": { "navigationBarTitleText": "登录" } }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "black",
+    "navigationBarTitleText": "爪爪星球",
+    "navigationBarBackgroundColor": "#FFF8F0",
+    "backgroundColor": "#FFF8F0"
+  },
+  "tabBar": {
+    "color": "#6E726D",
+    "selectedColor": "#F59749",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      { "pagePath": "pages/index/index", "text": "首页" },
+      { "pagePath": "pages/pet/list", "text": "领养" },
+      { "pagePath": "pages/flash/index", "text": "公益" },
+      { "pagePath": "pages/community/index", "text": "社区" },
+      { "pagePath": "pages/user/profile", "text": "我的" }
+    ]
+  }
+}
