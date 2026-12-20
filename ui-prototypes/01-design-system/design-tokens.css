@@ -1,0 +1,119 @@
+/* ==========================================================================
+   爪爪星球 (ZhuaZhua Planet) Design Tokens v1.0
+   适用端：Web 用户门户 / 救助站管理后台 / 小程序（WXSS 变量可直接复用）
+   ========================================================================== */
+
+:root {
+  /* ---------- 1. 品牌核心色 ---------- */
+  --color-primary: #F59749;
+  --color-primary-hover: #E58435;
+  --color-primary-active: #D17428;
+  --color-primary-soft: #FCE9D7;
+  --color-primary-disabled: #FCD8B8;
+
+  --color-brand-green: #4E7D5B;
+  --color-brand-green-hover: #3F694B;
+  --color-brand-green-active: #34583E;
+  --color-brand-green-soft: #EAF2EC;
+
+  /* ---------- 2. 中性色与画布（C 端默认） ---------- */
+  --color-bg-page: #FFF8F0;
+  --color-bg-surface: #FFFFFF;
+  --color-bg-subtle: #FAF3EB;
+  --color-bg-mask: rgba(57, 59, 56, 0.45);
+
+  --color-text-primary: #393B38;
+  --color-text-secondary: #6E726D;
+  --color-text-muted: #9FA39E;
+  --color-text-inverse: #FFFFFF;
+
+  --color-border-default: #EFE5DA;
+  --color-border-strong: #DFD2C3;
+
+  /* ---------- 3. 语义功能色 ---------- */
+  --color-success: #4E7D5B;
+  --color-success-bg: #EAF2EC;
+  --color-warning: #F59749;
+  --color-warning-bg: #FCE9D7;
+  --color-danger: #DF534B;
+  --color-danger-bg: #FDECEC;
+  --color-info: #4A7FA8;
+  --color-info-bg: #EBF3F9;
+
+  /* ---------- 4. 字体族与字号阶梯 ---------- */
+  --font-family-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-family-num: "DIN Alternate", "SF Pro Display", "PingFang SC", sans-serif;
+
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+  --font-size-3xl: 32px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --line-height-tight: 1.25;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.65;
+
+  /* ---------- 5. 间距系统（4px 基准栅格） ---------- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  /* ---------- 6. 圆角规范 ---------- */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 24px;
+  --radius-pill: 9999px;
+
+  /* ---------- 7. 阴影规范 ---------- */
+  --shadow-xs: 0 1px 2px rgba(57, 59, 56, 0.04);
+  --shadow-sm: 0 2px 8px rgba(57, 59, 56, 0.06);
+  --shadow-md: 0 6px 18px rgba(57, 59, 56, 0.08);
+  --shadow-lg: 0 12px 32px rgba(57, 59, 56, 0.14);
+  --shadow-primary-btn: 0 4px 12px rgba(245, 151, 73, 0.28);
+
+  /* ---------- 8. 层级与动效 ---------- */
+  --z-base: 1;
+  --z-sticky: 100;
+  --z-nav: 200;
+  --z-dropdown: 300;
+  --z-drawer: 400;
+  --z-modal: 500;
+  --z-toast: 600;
+
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 220ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  /* ---------- 9. 布局尺寸常量 ---------- */
+  --layout-web-max-width: 1200px;
+  --layout-web-header-h: 64px;
+  --layout-admin-sidebar-w: 220px;
+  --layout-admin-topbar-h: 56px;
+  --layout-mp-tabbar-h: 56px;
+}
+
+/* 管理后台主题覆盖（挂载于 <body data-theme="admin">） */
+[data-theme="admin"] {
+  --color-bg-page: #F6F8F7;
+  --color-bg-subtle: #F2F5F3;
+  --color-border-default: #E5EAE6;
+  --color-border-strong: #D0DAD3;
+  --shadow-sm: 0 1px 4px rgba(57, 59, 56, 0.04);
+}
