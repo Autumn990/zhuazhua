@@ -17,7 +17,18 @@ export function clearAuth() {
   localStorage.removeItem('zz_mp_user')
 }
 
-const http = axios.create({ timeout: 15000 })
+function clearAndRedirectLogin() {
+  clearAuth()
+  toast('请先登录')
+  if (!location.pathname.endsWith('/login')) {
+    location.href = '/pages/user/login'
+  }
+}
+
+const http = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE || '',
+  timeout: 15000,
+})
 
 http.interceptors.request.use((config) => {
   const token = getToken()
@@ -30,6 +41,14 @@ http.interceptors.response.use(
     const res = resp.data
     if (res && typeof res.code === 'number') {
       if (res.code === 200) return res.data
+      if (res.code === 401) {
+        clearAndRedirectLogin()
+        return Promise.reject(new Error(res.message || '未登录'))
+      }
+      if (res.code === 403) {
+        toast(res.message || '无权访问')
+        return Promise.reject(new Error(res.message || '无权访问'))
+      }
       toast(res.message || '请求失败')
       return Promise.reject(new Error(res.message || '请求失败'))
     }
@@ -37,11 +56,7 @@ http.interceptors.response.use(
   },
   (err) => {
     if (err.response?.status === 401) {
-      clearAuth()
-      toast('请先登录')
-      if (!location.pathname.endsWith('/login')) {
-        location.href = '/pages/user/login'
-      }
+      clearAndRedirectLogin()
     } else {
       toast(err.response?.data?.message || err.message || '网络异常')
     }

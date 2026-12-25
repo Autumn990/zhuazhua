@@ -59,7 +59,14 @@
       <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="$router.push(`/pets/${row.id}/edit`)">编辑</el-button>
-          <el-button v-if="row.status !== 3" link type="danger" @click="toggleStatus(row, 3)">下架</el-button>
+          <el-button
+            v-if="row.status !== 3"
+            link
+            type="danger"
+            :disabled="row.status === 1 || row.status === 2"
+            :title="row.status === 1 ? '审核中不可下架' : row.status === 2 ? '已领养不可下架' : ''"
+            @click="toggleStatus(row, 3)"
+          >下架</el-button>
           <el-button v-else link type="success" @click="toggleStatus(row, 0)">重新上架</el-button>
         </template>
       </el-table-column>

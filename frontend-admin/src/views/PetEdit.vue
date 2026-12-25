@@ -72,16 +72,18 @@
       <el-form-item label="救助故事">
         <el-input v-model="form.story" type="textarea" :rows="4" placeholder="描述它的救助经历和习惯" />
       </el-form-item>
-      <el-form-item label="封面图URL">
-        <el-input v-model="form.cover" placeholder="/static/pet/orange.jpg 或上传后地址" />
+      <el-form-item label="封面图">
+        <div style="display:flex;gap:10px;width:100%;align-items:center">
+          <el-input v-model="form.cover" placeholder="/static/pet/orange.jpg 或上传后地址" />
+          <label class="el-button el-button--default" style="cursor:pointer;margin:0">
+            <input type="file" accept="image/*" hidden @change="onUploadCover" />
+            上传图片
+          </label>
+        </div>
       </el-form-item>
-      <el-form-item label="档案状态">
-        <el-select v-model="form.status" style="width: 180px">
-          <el-option label="待领养" :value="0" />
-          <el-option label="审核中" :value="1" />
-          <el-option label="已领养" :value="2" />
-          <el-option label="已下架" :value="3" />
-        </el-select>
+      <el-form-item v-if="isEdit" label="当前状态">
+        <el-tag>{{ { 0: '待领养', 1: '审核中', 2: '已领养', 3: '已下架' }[form.status] || '-' }}</el-tag>
+        <span style="margin-left:8px;font-size:12px;color:var(--color-text-muted)">状态由领养审核或列表上下架控制</span>
       </el-form-item>
 
       <el-form-item>
@@ -120,15 +122,28 @@ onMounted(async () => {
   }
 })
 
+async function onUploadCover(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) return ElMessage.warning('图片大小不能超过 5MB')
+  const fd = new FormData()
+  fd.append('file', file)
+  form.cover = await http.post('/api/upload', fd)
+  ElMessage.success('图片上传成功')
+}
+
 async function onSave() {
   if (!form.name) return ElMessage.warning('请填写宠物昵称')
   saving.value = true
   try {
+    const payload = { ...form }
+    delete payload.status
     if (isEdit.value) {
-      await http.put(`/admin/pets/${route.params.id}`, form)
+      await http.put(`/admin/pets/${route.params.id}`, payload)
       ElMessage.success('档案已更新，对应 Redis 缓存已删除')
     } else {
-      await http.post('/admin/pets', form)
+      await http.post('/admin/pets', payload)
       ElMessage.success('新增成功')
     }
     router.push('/pets')

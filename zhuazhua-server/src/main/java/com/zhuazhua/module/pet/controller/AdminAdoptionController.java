@@ -19,7 +19,7 @@ public class AdminAdoptionController {
     @Resource
     private AdoptionService adoptionService;
 
-    @Operation(summary = "申请列表（A04）：status 0待审核/1通过/2驳回")
+    @Operation(summary = "申请列表：status 0待审核/1通过/2驳回/3已取消")
     @GetMapping
     public Result<PageResult<AdoptionVO>> page(@RequestParam(required = false) Integer status,
                                                @RequestParam(required = false) String keyword,
@@ -28,10 +28,16 @@ public class AdminAdoptionController {
         return Result.ok(adoptionService.adminPage(status, keyword, page, size));
     }
 
-    @Operation(summary = "申请详情（A05）")
+    @Operation(summary = "申请详情")
     @GetMapping("/{id}")
     public Result<AdoptionVO> detail(@PathVariable Long id) {
         return Result.ok(adoptionService.adminDetail(id));
+    }
+
+    @Operation(summary = "按需查看申请人明文联系方式（记录审计日志）")
+    @GetMapping("/{id}/contact")
+    public Result<Map<String, String>> contact(@PathVariable Long id) {
+        return Result.ok(adoptionService.adminContact(id));
     }
 
     @Operation(summary = "审核通过：宠物 -> 已领养")
@@ -43,8 +49,8 @@ public class AdminAdoptionController {
 
     @Operation(summary = "驳回：宠物 -> 待领养")
     @PostMapping("/{id}/reject")
-    public Result<Void> reject(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        adoptionService.reject(id, UserHolder.userId(), body.get("reason"));
+    public Result<Void> reject(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        adoptionService.reject(id, UserHolder.userId(), body == null ? null : body.get("reason"));
         return Result.ok();
     }
 }

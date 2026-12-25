@@ -70,7 +70,7 @@
                 <div class="tl-step done"><span>✓</span><div><strong>提交领养申请</strong><small>已提交基础资料与问卷</small></div></div>
                 <div class="tl-step" :class="a.application.status === 0 ? 'curr' : 'done'">
                   <span>{{ a.application.status === 0 ? '●' : '✓' }}</span>
-                  <div><strong>救助站审核资料</strong><small>{{ a.application.status === 2 ? a.application.rejectReason : '阳光流浪动物救助站审核' }}</small></div>
+                  <div><strong>救助站审核资料</strong><small>{{ a.application.status === 2 ? a.application.rejectReason : (a.shelterName || '救助站审核') }}</small></div>
                 </div>
                 <div class="tl-step" :class="a.application.status === 1 ? 'done' : ''">
                   <span>{{ a.application.status === 1 ? '✓' : '·' }}</span>
@@ -78,8 +78,17 @@
                 </div>
               </div>
 
-              <div v-if="a.application.status === 0" style="margin-top:10px">
-                <button class="btn btn-outline btn-sm" @click="onCancelAdoption(a.application.id)">取消申请</button>
+              <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+                <button class="btn btn-soft btn-sm" @click="toggleTimeline(a.application.id)">
+                  {{ timelines[a.application.id] ? '收起详细进度' : '查看真实进度' }}
+                </button>
+                <button v-if="a.application.status === 0" class="btn btn-outline btn-sm" @click="onCancelAdoption(a.application.id)">取消申请</button>
+              </div>
+              <div v-if="timelines[a.application.id]" class="timeline" style="margin-top:10px">
+                <div v-for="tn in timelines[a.application.id]" :key="tn.id" class="tl-step done">
+                  <span>✓</span>
+                  <div><strong>{{ tn.node }}</strong><small>{{ tn.remark }} · {{ fmt(tn.createTime) }}</small></div>
+                </div>
               </div>
             </div>
           </div>
@@ -104,7 +113,7 @@
             <div v-for="o in orders" :key="o.orderNo" class="item-box">
               <div class="item-top">
                 <span class="muted" style="font-size:12px">订单号：{{ o.orderNo }}</span>
-                <span class="tag" :class="o.statusName === 'DONE' || o.statusName === 'SHIPPED' ? 'tag-green' : o.statusName === 'FAILED' ? 'tag-red' : 'tag-orange'">
+                <span class="tag" :class="o.statusName === 'DONE' || o.statusName === 'SHIPPED' ? 'tag-green' : o.statusName === 'FAILED' ? 'tag-red' : o.statusName === 'CANCELLED' ? '' : 'tag-orange'">
                   {{ orderSt[o.statusName] || o.statusName }}
                 </span>
               </div>
@@ -115,13 +124,22 @@
                   <div class="muted" style="font-size:12px;margin:3px 0">数量：1 · 每人限购 1 份</div>
                   <div class="num" style="color:var(--color-primary);font-weight:700">实付 ¥{{ Number(o.order?.amount || 0).toFixed(2) }}</div>
                 </div>
-                <button v-if="o.statusName === 'SHIPPED'" class="btn btn-green btn-sm" @click="onConfirm(o.orderNo)">确认收货</button>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button v-if="o.statusName === 'WAIT_PAY'" class="btn btn-primary btn-sm" @click="onPayOrder(o.orderNo)">立即支付</button>
+                  <button v-if="o.statusName === 'WAIT_PAY' || o.statusName === 'PENDING_SHIP'" class="btn btn-outline btn-sm" @click="onCancelOrder(o.orderNo)">取消</button>
+                  <button v-if="o.statusName === 'SHIPPED'" class="btn btn-green btn-sm" @click="onConfirm(o.orderNo)">确认收货</button>
+                </div>
               </div>
               <div v-if="o.order?.logisticsNo" class="log-strip">🚚 物流信息：{{ o.order.logisticsCompany }} {{ o.order.logisticsNo }}</div>
               <div class="muted" style="font-size:12px;margin-top:6px">下单时间：{{ fmt(o.order?.createTime) }}</div>
             </div>
           </div>
           <div v-else class="empty-box" style="margin-top:14px">{{ orderStatus ? '该状态下暂无公益订单' : '暂无公益订单' }}</div>
+          <div v-if="orderPages > 1" class="pager-bar">
+            <button class="btn btn-outline btn-sm" :disabled="orderPage <= 1" @click="loadOrders(orderPage - 1)">上一页</button>
+            <span class="muted" style="font-size:13px">{{ orderPage }} / {{ orderPages }}</span>
+            <button class="btn btn-outline btn-sm" :disabled="orderPage >= orderPages" @click="loadOrders(orderPage + 1)">下一页</button>
+          </div>
         </template>
 
         <!-- 消息中心 -->
@@ -131,9 +149,18 @@
             <button class="btn btn-soft btn-sm" @click="onReadAll">全部已读</button>
           </div>
           <div class="msg-cats">
-            <div class="mc-item"><span class="mc-ic orange">❤️</span><small>点赞通知</small></div>
-            <div class="mc-item"><span class="mc-ic green">💬</span><small>评论通知</small></div>
-            <div class="mc-item"><span class="mc-ic orange">👤</span><small>关注通知</small></div>
+            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('')">
+              <span class="mc-ic orange">📬</span><small>全部消息</small>
+            </button>
+            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('ADOPTION')">
+              <span class="mc-ic green">🐾</span><small>领养通知</small>
+            </button>
+            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('ORDER')">
+              <span class="mc-ic orange">🎁</span><small>订单通知</small>
+            </button>
+            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('INTERACT')">
+              <span class="mc-ic green">💬</span><small>互动消息</small>
+            </button>
           </div>
           <div v-if="messages.length" class="row-list">
             <div
@@ -155,6 +182,11 @@
             </div>
           </div>
           <div v-else class="empty-box" style="margin-top:12px">暂无消息</div>
+          <div v-if="msgPages > 1" class="pager-bar">
+            <button class="btn btn-outline btn-sm" :disabled="msgPage <= 1" @click="loadMessages(msgPage - 1)">上一页</button>
+            <span class="muted" style="font-size:13px">{{ msgPage }} / {{ msgPages }}</span>
+            <button class="btn btn-outline btn-sm" :disabled="msgPage >= msgPages" @click="loadMessages(msgPage + 1)">下一页</button>
+          </div>
         </template>
 
         <!-- 每日签到 -->
@@ -191,6 +223,22 @@
           </div>
         </template>
 
+        <!-- 我的收藏 -->
+        <template v-else-if="tab === 'favorites'">
+          <h3 style="margin-top:0">我的收藏</h3>
+          <div v-if="favorites.length" class="row-list">
+            <router-link v-for="fp in favorites" :key="fp.id" :to="`/pets/${fp.id}`" class="item-box" style="display:flex;align-items:center;gap:12px">
+              <img :src="fp.cover || '/static/pet/orange.jpg'" class="a-pic" alt="" />
+              <div style="flex:1;min-width:0">
+                <strong style="font-size:15px">{{ fp.name }}</strong>
+                <div class="muted" style="font-size:12px">{{ fp.species }} · {{ fp.breed || '未知品种' }} · {{ fp.ageMonth ?? '-' }} 个月</div>
+              </div>
+              <span class="tag" :class="fp.status === 0 ? 'tag-green' : 'tag-orange'">{{ { 0: '待领养', 1: '审核中', 2: '已领养' }[fp.status] || '-' }}</span>
+            </router-link>
+          </div>
+          <div v-else class="empty-box">还没有收藏任何毛孩子，去领养大厅逛逛吧</div>
+        </template>
+
         <!-- 资料编辑 -->
         <template v-else>
           <h3 style="margin-top:0">编辑个人资料</h3>
@@ -213,6 +261,18 @@
               </span>
             </label>
             <button class="btn btn-primary" style="align-self:flex-start" @click="onSaveProfile">保存资料</button>
+          </div>
+
+          <div class="pwd-card">
+            <h4 style="margin:0 0 12px">修改登录密码</h4>
+            <div style="max-width:460px;display:flex;flex-direction:column;gap:12px">
+              <label>原密码<input v-model="pwdForm.oldPassword" type="password" class="input" placeholder="请输入原密码" /></label>
+              <label>新密码<input v-model="pwdForm.newPassword" type="password" class="input" placeholder="6~32 位新密码" /></label>
+              <label>确认新密码<input v-model="pwdForm.confirmPassword" type="password" class="input" placeholder="再次输入新密码" /></label>
+              <button class="btn btn-outline" style="align-self:flex-start" :disabled="pwdSaving" @click="onChangePassword">
+                {{ pwdSaving ? '提交中...' : '修改密码并重新登录' }}
+              </button>
+            </div>
           </div>
         </template>
       </section>
@@ -239,24 +299,38 @@ import { syncCityFromUser } from '@/utils/city'
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const tabKeys = ['adoptions', 'orders', 'messages', 'sign', 'edit']
+const tabKeys = ['adoptions', 'favorites', 'orders', 'messages', 'sign', 'edit']
 const tab = ref(tabKeys.includes(route.query.tab) ? route.query.tab : 'adoptions')
 const tabs = [
   { k: 'adoptions', l: '🐾 领养申请' },
+  { k: 'favorites', l: '❤️ 我的收藏' },
   { k: 'orders', l: '📋 公益订单' },
   { k: 'messages', l: '💬 消息中心' },
   { k: 'sign', l: '📅 每日签到' },
   { k: 'edit', l: '✏️ 资料编辑' },
 ]
-const orderSt = { CREATING: '订单生成中', PENDING_SHIP: '待发货', SHIPPED: '已发货', DONE: '已完成', FAILED: '失败' }
+const orderSt = { CREATING: '订单生成中', WAIT_PAY: '待支付', PENDING_SHIP: '待发货', SHIPPED: '已发货', DONE: '已完成', CANCELLED: '已取消', FAILED: '失败' }
 const orderTabs = [
   { v: undefined, l: '全部' },
+  { v: 5, l: '待支付' },
   { v: 1, l: '待发货' },
   { v: 2, l: '已发货' },
   { v: 3, l: '已完成' },
+  { v: 6, l: '已取消' },
 ]
 const orderStatus = ref(undefined)
+const orderPage = ref(1)
+const orderSize = 10
+const orderTotal = ref(0)
+const orderPages = computed(() => Math.max(1, Math.ceil(orderTotal.value / orderSize)))
+const msgPage = ref(1)
+const msgSize = 15
+const msgTotal = ref(0)
+const msgPages = computed(() => Math.max(1, Math.ceil(msgTotal.value / msgSize)))
 const adoptions = ref([])
+const favorites = ref([])
+const timelines = reactive({})
+const msgType = ref('')
 const orders = ref([])
 const messages = ref([])
 const unread = ref(0)
@@ -266,6 +340,8 @@ const noticeOpen = ref(false)
 const phone = ref('')
 const counts = reactive({ following: 0, posts: 0, followers: 0 })
 const pForm = reactive({ nickname: '', city: '', bio: '' })
+const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const pwdSaving = ref(false)
 const uid = computed(() => userStore.user?.userId)
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
 
@@ -279,17 +355,35 @@ const firstDow = new Date(year, month - 1, 1).getDay()
 const leadingBlanks = (firstDow + 6) % 7
 const signedSet = computed(() => new Set(signInfo.value?.monthSignedDays || []))
 
-async function loadOrders() {
-  const res = await http.get('/api/orders/mine', { params: { status: orderStatus.value, page: 1, size: 30 } })
+async function loadOrders(p = orderPage.value) {
+  orderPage.value = p
+  const res = await http.get('/api/orders/mine', { params: { status: orderStatus.value, page: orderPage.value, size: orderSize } })
   orders.value = res.list || []
+  orderTotal.value = res.total || 0
 }
-async function loadMessages() {
+async function loadMessages(p = msgPage.value) {
+  msgPage.value = p
   const [ms, ur] = await Promise.all([
-    http.get('/api/messages', { params: { page: 1, size: 30 } }),
+    http.get('/api/messages', { params: { type: msgType.value || undefined, page: msgPage.value, size: msgSize } }),
     http.get('/api/messages/unread-count'),
   ])
   messages.value = ms.list || []
+  msgTotal.value = ms.total || 0
   unread.value = ur.count || 0
+}
+
+function filterMessages(t) {
+  msgType.value = t
+  loadMessages(1)
+}
+
+async function toggleTimeline(appId) {
+  if (timelines[appId]) {
+    delete timelines[appId]
+    return
+  }
+  const detail = await http.get(`/api/adoptions/${appId}`)
+  timelines[appId] = detail.timeline || []
 }
 
 async function loadAll() {
@@ -298,13 +392,15 @@ async function loadAll() {
   phone.value = me?.phone || ''
   Object.assign(pForm, { nickname: me.nickname || '', city: normalizeCity(me.city) || '', bio: me.bio || '' })
   syncCityFromUser(me)
-  const [si, ad, hm] = await Promise.all([
+  const [si, ad, fv, hm] = await Promise.all([
     http.get('/api/user/sign/info').catch(() => null),
     http.get('/api/adoptions/mine').catch(() => []),
+    http.get('/api/pets/favorites').catch(() => []),
     http.get(`/api/users/${me.id}/home`).catch(() => null),
   ])
   signInfo.value = si
   adoptions.value = ad || []
+  favorites.value = fv || []
   counts.following = hm?.followingCount || 0
   counts.posts = hm?.postCount || 0
   counts.followers = hm?.followerCount || 0
@@ -313,7 +409,7 @@ async function loadAll() {
 
 function switchOrderStatus(v) {
   orderStatus.value = v
-  loadOrders()
+  loadOrders(1)
 }
 
 async function onSign() {
@@ -326,6 +422,19 @@ async function onCancelAdoption(id) {
   await http.post(`/api/adoptions/${id}/cancel`)
   toast('已撤回申请，宠物已恢复待领养')
   adoptions.value = await http.get('/api/adoptions/mine')
+}
+
+async function onPayOrder(orderNo) {
+  await http.post(`/api/orders/${orderNo}/pay`)
+  toast('支付成功，等待救助站发货')
+  loadOrders()
+}
+
+async function onCancelOrder(orderNo) {
+  if (!window.confirm('确认取消该公益订单吗？')) return
+  await http.post(`/api/orders/${orderNo}/cancel`)
+  toast('订单已取消，库存已退回')
+  loadOrders()
 }
 
 async function onConfirm(orderNo) {
@@ -356,9 +465,37 @@ async function onSaveProfile() {
   loadAll()
 }
 
+async function onChangePassword() {
+  if (!pwdForm.oldPassword || !pwdForm.newPassword || !pwdForm.confirmPassword) {
+    return toast('请完整填写密码信息')
+  }
+  if (pwdForm.newPassword.length < 6 || pwdForm.newPassword.length > 32) {
+    return toast('新密码长度需在 6~32 位之间')
+  }
+  if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+    return toast('两次输入的新密码不一致')
+  }
+  pwdSaving.value = true
+  try {
+    await http.post('/api/user/password', pwdForm)
+    toast('密码修改成功，请重新登录')
+    await userStore.logout()
+    router.push('/login')
+  } finally {
+    pwdSaving.value = false
+  }
+}
+
 async function openNotice() {
   if (!notice.value) {
-    try { notice.value = await http.get('/api/shelters/1/notice') } catch { /* ignore */ }
+    let shelterId = 1
+    try {
+      const shelters = await http.get('/api/shelters') || []
+      const city = normalizeCity(userStore.user?.city || '')
+      const matched = shelters.find((s) => city && (s.address || '').replace(/市/g, '').includes(city))
+      shelterId = matched?.id || shelters[0]?.id || 1
+    } catch { /* ignore */ }
+    try { notice.value = await http.get(`/api/shelters/${shelterId}/notice`) } catch { /* ignore */ }
   }
   noticeOpen.value = true
 }
@@ -441,7 +578,7 @@ onMounted(loadAll)
 .log-strip { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--color-brand-green-soft); color: var(--color-brand-green); font-size: 12px; }
 
 /* 消息 */
-.msg-cats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; padding: 14px 8px; margin-bottom: 12px; }
+.msg-cats { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; padding: 14px 8px; margin-bottom: 12px; }
 .mc-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text-secondary); }
 .mc-ic, .m-ic { width: 42px; height: 42px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
 .m-ic { width: 38px; height: 38px; font-size: 18px; }
@@ -471,6 +608,8 @@ onMounted(loadAll)
 
 .phone-row { display: inline-flex; align-items: center; gap: 8px; padding: 9px 0; }
 .notice-pre { margin: 0; white-space: pre-wrap; font-family: inherit; line-height: 1.8; font-size: 13px; color: var(--color-text-secondary); }
+.pwd-card { margin-top: 24px; padding-top: 20px; border-top: 1px dashed var(--color-border-default); }
+.pager-bar { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 
 @media (max-width: 860px) { .profile-grid { grid-template-columns: 1fr; } }
 </style>

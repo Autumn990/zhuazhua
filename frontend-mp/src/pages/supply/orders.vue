@@ -2,7 +2,7 @@
   <div class="mp-page">
     <div class="tab-underline">
       <button
-        v-for="t in [{ v: undefined, l: '全部' }, { v: 1, l: '待发货' }, { v: 2, l: '已发货' }, { v: 3, l: '已完成' }]"
+        v-for="t in [{ v: undefined, l: '全部' }, { v: 0, l: '待支付' }, { v: 1, l: '待发货' }, { v: 2, l: '已发货' }, { v: 3, l: '已完成' }, { v: 4, l: '已取消' }]"
         :key="String(t.v)"
         class="utab"
         :class="{ active: status === t.v }"
@@ -14,7 +14,7 @@
       <div v-for="o in list" :key="o.orderNo" class="mp-card">
         <div class="row-between" style="padding-bottom:8px;border-bottom:1px solid var(--color-border-default);margin-bottom:10px">
           <span style="font-size:12px">订单号：{{ o.orderNo }}</span>
-          <span class="mp-tag" :class="o.status === 3 ? 'green' : o.status === 2 ? 'green' : 'orange'">{{ o.statusName }}</span>
+          <span class="mp-tag" :class="o.status === 3 || o.status === 2 ? 'green' : o.status === 4 ? '' : 'orange'">{{ o.statusName }}</span>
         </div>
         <router-link :to="`/pages/supply/detail?id=${o.productId}`" style="display:flex;gap:10px;align-items:center">
           <img :src="o.cover || '/static/prod/food.jpg'" class="o-pic" alt="" />
@@ -33,9 +33,13 @@
         <div v-if="o.logisticsNo" class="log-strip">
           🚚 {{ o.logisticsCompany }} {{ o.logisticsNo }}
         </div>
-        <div class="row-between" style="margin-top:10px">
+        <div class="row-between" style="margin-top:10px;gap:6px">
           <span class="muted" style="font-size:11px">{{ fmt(o.createTime) }}</span>
-          <button v-if="o.status === 2" class="mp-btn mp-btn-green mp-btn-sm" @click="confirm(o.orderNo)">确认收货</button>
+          <div style="display:flex;gap:6px">
+            <button v-if="o.status === 0" class="mp-btn mp-btn-primary mp-btn-sm" @click="pay(o.orderNo)">支付</button>
+            <button v-if="o.status === 0 || o.status === 1" class="mp-btn mp-btn-outline mp-btn-sm" @click="cancel(o.orderNo)">取消</button>
+            <button v-if="o.status === 2" class="mp-btn mp-btn-green mp-btn-sm" @click="confirm(o.orderNo)">确认收货</button>
+          </div>
         </div>
       </div>
     </div>
@@ -75,6 +79,19 @@ async function load(reset = true) {
   } finally {
     loading.value = false
   }
+}
+
+async function pay(no) {
+  await http.post(`/api/mall/supplies/orders/${no}/pay`)
+  toast('支付成功')
+  load(true)
+}
+
+async function cancel(no) {
+  if (!window.confirm('确认取消该订单吗？')) return
+  await http.post(`/api/mall/supplies/orders/${no}/cancel`)
+  toast('已取消')
+  load(true)
 }
 
 async function confirm(no) {

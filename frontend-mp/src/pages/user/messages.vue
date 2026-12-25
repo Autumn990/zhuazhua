@@ -8,10 +8,11 @@
       <button class="mp-btn mp-btn-soft mp-btn-sm" @click="readAll">全部已读</button>
     </div>
 
-    <div class="mp-card cat-3">
-      <div class="cat-i"><span class="ci orange">❤️</span><small>点赞通知</small></div>
-      <div class="cat-i"><span class="ci green">💬</span><small>评论通知</small></div>
-      <div class="cat-i"><span class="ci orange">👤</span><small>关注通知</small></div>
+    <div class="mp-card cat-3" style="grid-template-columns:repeat(4,1fr)">
+      <div class="cat-i" style="cursor:pointer" @click="filterType('')"><span class="ci orange">📬</span><small>全部</small></div>
+      <div class="cat-i" style="cursor:pointer" @click="filterType('ADOPTION')"><span class="ci green">🐾</span><small>领养</small></div>
+      <div class="cat-i" style="cursor:pointer" @click="filterType('ORDER')"><span class="ci orange">🎁</span><small>订单</small></div>
+      <div class="cat-i" style="cursor:pointer" @click="filterType('INTERACT')"><span class="ci green">💬</span><small>互动</small></div>
     </div>
 
     <div v-if="list.length" class="mp-card" style="padding:4px 14px">
@@ -35,10 +36,15 @@ import { onMounted, ref } from 'vue'
 import http, { toast } from '@/utils/request'
 
 const list = ref([])
+const msgType = ref('')
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(5, 16) : '')
 async function load() {
-  const res = await http.get('/api/messages', { params: { page: 1, size: 30 } })
+  const res = await http.get('/api/messages', { params: { type: msgType.value || undefined, page: 1, size: 30 } })
   list.value = res.list || []
+}
+function filterType(t) {
+  msgType.value = t
+  load()
 }
 async function markRead(m) {
   if (m.isRead) return

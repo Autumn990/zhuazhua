@@ -2,11 +2,13 @@ package com.zhuazhua.module.user.controller;
 
 import com.zhuazhua.common.PageResult;
 import com.zhuazhua.common.Result;
+import com.zhuazhua.module.user.dto.ChangePasswordForm;
 import com.zhuazhua.module.user.dto.SignVO;
 import com.zhuazhua.module.user.dto.UpdateProfileForm;
 import com.zhuazhua.module.user.entity.Message;
 import com.zhuazhua.module.user.entity.User;
 import com.zhuazhua.module.user.mapper.UserMapper;
+import com.zhuazhua.module.user.service.AuthService;
 import com.zhuazhua.module.user.service.MessageService;
 import com.zhuazhua.module.user.service.SignService;
 import com.zhuazhua.security.SessionKeys;
@@ -33,6 +35,8 @@ public class ProfileController {
     @Resource
     private MessageService messageService;
     @Resource
+    private AuthService authService;
+    @Resource
     private StringRedisTemplate redis;
 
     @Operation(summary = "编辑个人资料")
@@ -51,6 +55,13 @@ public class ProfileController {
             redis.opsForHash().put(SessionKeys.TOKEN_PREFIX + RefreshTokenInterceptor.extractToken(req), "nickname", nickname);
         }
         return Result.ok(userMapper.selectById(u.getId()));
+    }
+
+    @Operation(summary = "修改登录密码（成功后需重新登录）")
+    @PostMapping("/user/password")
+    public Result<Void> changePassword(@Validated @RequestBody ChangePasswordForm f) {
+        authService.changePassword(UserHolder.userId(), f);
+        return Result.ok();
     }
 
     @Operation(summary = "每日签到")

@@ -1,11 +1,11 @@
 <template>
   <div class="admin-shell">
     <aside class="sidebar">
-      <div class="brand" @click="$router.push('/dashboard')">
+      <div class="brand" @click="$router.push(homePath)">
         <BrandLogo :size="36" />
         <div class="brand-text">
-          <div class="brand-name">爪爪星球 <span class="admin-pill">ADMIN</span></div>
-          <div class="brand-sub">后台管理系统</div>
+          <div class="brand-name">爪爪星球 <span class="admin-pill">{{ isPlatformAdmin ? 'PLATFORM' : 'ADMIN' }}</span></div>
+          <div class="brand-sub">{{ isPlatformAdmin ? '平台治理中心' : '后台管理系统' }}</div>
         </div>
       </div>
 
@@ -19,14 +19,14 @@
         >
           <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
-          <span v-if="item.path === '/pet-reviews' && pendingReviews > 0" class="nav-badge">{{ pendingReviews }}</span>
+          <span v-if="!isPlatformAdmin && item.path === '/pet-reviews' && pendingReviews > 0" class="nav-badge">{{ pendingReviews }}</span>
         </router-link>
       </nav>
 
       <div class="sidebar-footer">
         <div class="shelter-row">
           <el-icon><House /></el-icon>
-          <span class="truncate">{{ shelterName }}</span>
+          <span class="truncate">{{ scopeLabel }}</span>
         </div>
         <div class="user-row">
           <span class="avatar-dot">{{ (auth.user?.nickname || '管').slice(0, 1) }}</span>
@@ -44,11 +44,12 @@
           <span class="crumb-curr">{{ $route.meta.sub }}</span>
           <span class="shelter-badge">
             <el-icon><LocationFilled /></el-icon>
-            {{ shelterName }}
+            {{ scopeLabel }}
           </span>
         </div>
         <div class="topbar-right">
           <el-input
+            v-if="!isPlatformAdmin"
             v-model="kw"
             placeholder="搜索宠物/申请/订单..."
             size="small"
@@ -58,14 +59,14 @@
           >
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
-          <el-button size="small" plain @click="$router.push('/settings')">
+          <el-button v-if="!isPlatformAdmin" size="small" plain @click="$router.push('/settings')">
             <el-icon><Setting /></el-icon>
           </el-button>
           <div class="top-user">
             <span class="avatar-dot sm">{{ (auth.user?.nickname || '管').slice(0, 1) }}</span>
             <div class="top-user-meta">
               <div class="top-user-name">{{ auth.user?.nickname || '管理员' }}</div>
-              <div class="top-user-role">救助站管理员</div>
+              <div class="top-user-role">{{ isPlatformAdmin ? '平台超管' : '救助站管理员' }}</div>
             </div>
           </div>
           <el-button size="small" plain @click="onLogout">退出登录</el-button>
@@ -91,8 +92,10 @@ const route = useRoute()
 const router = useRouter()
 const kw = ref('')
 
-// 标准 11 项侧边栏菜单（严格对齐设计规范）
-const menus = [
+const isPlatformAdmin = computed(() => auth.user?.role === 'PLATFORM_ADMIN')
+const homePath = computed(() => (isPlatformAdmin.value ? '/platform/certs' : '/dashboard'))
+
+const shelterMenus = [
   { path: '/dashboard', label: '工作台', icon: 'HomeFilled' },
   { path: '/pets', label: '宠物管理', icon: 'Guide' },
   { path: '/pet-reviews', label: '送养审核', icon: 'Stamp' },
@@ -108,8 +111,18 @@ const menus = [
   { path: '/settings', label: '救助站设置', icon: 'Setting' },
 ]
 
+const platformMenus = [
+  { path: '/platform/certs', label: '机构认证审批', icon: 'Stamp' },
+  { path: '/platform/users', label: '全站用户治理', icon: 'User' },
+  { path: '/community', label: '社区内容治理', icon: 'ChatDotRound' },
+  { path: '/platform/audit-logs', label: '操作审计日志', icon: 'Tickets' },
+]
+
+const menus = computed(() => (isPlatformAdmin.value ? platformMenus : shelterMenus))
+
 const pendingReviews = ref(0)
 async function refreshPendingReviews() {
+  if (isPlatformAdmin.value) return
   try {
     pendingReviews.value = await http.get('/admin/pet-submissions/pending-count')
   } catch { /* ignore */ }
@@ -118,12 +131,16 @@ watch(() => route.path, refreshPendingReviews)
 onUnmounted(() => window.removeEventListener('pet-review-changed', refreshPendingReviews))
 
 const activePath = computed(() => route.meta.active || route.path)
-const shelterName = computed(() => auth.shelter?.name || `救助站 #${auth.user?.shelterId || '-'}`)
+const scopeLabel = computed(() => (isPlatformAdmin.value
+  ? '全站治理'
+  : (auth.shelter?.name || `救助站 #${auth.user?.shelterId || '-'}`)))
 
 onMounted(() => {
-  if (!auth.shelter) auth.fetchShelter()
-  refreshPendingReviews()
-  window.addEventListener('pet-review-changed', refreshPendingReviews)
+  if (!isPlatformAdmin.value) {
+    if (!auth.shelter) auth.fetchShelter()
+    refreshPendingReviews()
+    window.addEventListener('pet-review-changed', refreshPendingReviews)
+  }
 })
 
 function onSearch() {

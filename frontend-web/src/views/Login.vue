@@ -48,7 +48,7 @@
         {{ loading ? '提交中...' : mode === 'login' ? '立即登录' : '注册并登录' }}
       </button>
 
-      <div class="demo">
+      <div v-if="showDemo" class="demo">
         <div class="muted" style="font-size:12px;margin-bottom:8px">演示普通用户（密码统一 <code>123456</code>）</div>
         <button class="btn btn-outline btn-sm" @click="fill('xiaonuan')">爪爪小暖：xiaonuan</button>
         <button class="btn btn-outline btn-sm" @click="fill('ajie')">阿杰：ajie</button>
@@ -71,8 +71,9 @@ const userStore = useUserStore()
 const mode = ref('login')
 const loading = ref(false)
 const captchaImg = ref('')
+const showDemo = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === 'true'
 const form = reactive({
-  username: 'xiaonuan',
+  username: showDemo ? 'xiaonuan' : '',
   password: '',
   confirmPassword: '',
   nickname: '',
@@ -116,7 +117,9 @@ async function onSubmit() {
     await userStore.fetchMe()
     syncCityFromUser(userStore.user)
     toast(mode.value === 'login' ? '欢迎回到爪爪星球！' : '注册成功！')
-    router.push(route.query.redirect || '/')
+    const redir = typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/') && !route.query.redirect.startsWith('//')
+      ? route.query.redirect : '/'
+    router.push(redir)
   } catch {
     if (mode.value === 'register') loadCaptcha()
   } finally {

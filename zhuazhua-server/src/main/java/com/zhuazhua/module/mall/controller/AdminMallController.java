@@ -24,7 +24,7 @@ public class AdminMallController {
     @Resource
     private MallService mallService;
 
-    @Operation(summary = "商品列表（A07）")
+    @Operation(summary = "商品列表")
     @GetMapping("/products")
     public Result<PageResult<MallProduct>> products(@RequestParam(required = false) String category,
                                                     @RequestParam(required = false) String keyword,
@@ -34,13 +34,19 @@ public class AdminMallController {
         return Result.ok(mallService.products(category, keyword, status, page, size));
     }
 
+    @Operation(summary = "本站商品总数/在售/下架汇总")
+    @GetMapping("/products/summary")
+    public Result<Map<String, Long>> productSummary() {
+        return Result.ok(mallService.productSummary());
+    }
+
     @Operation(summary = "新增商品")
     @PostMapping("/products")
     public Result<MallProduct> createProduct(@RequestBody MallProduct p) {
         return Result.ok(mallService.createProduct(p, UserHolder.requireShelterId()));
     }
 
-    @Operation(summary = "编辑商品/上下架(status)")
+    @Operation(summary = "编辑商品/上下架(status)，禁止篡改销量")
     @PutMapping("/products/{id}")
     public Result<Void> updateProduct(@PathVariable Long id, @RequestBody MallProduct p) {
         p.setId(id);
@@ -48,7 +54,7 @@ public class AdminMallController {
         return Result.ok();
     }
 
-    @Operation(summary = "活动列表（A08）")
+    @Operation(summary = "活动列表")
     @GetMapping("/activities")
     public Result<List<ActivityVO>> activities() {
         return Result.ok(mallService.activities(false));
@@ -80,7 +86,7 @@ public class AdminMallController {
         return Result.ok();
     }
 
-    @Operation(summary = "订单列表（A09）status: 1待发货 2已发货 3已完成")
+    @Operation(summary = "订单列表 status: 1待发货 2已发货 3已完成 5待支付 6已取消")
     @GetMapping("/orders")
     public Result<PageResult<OrderVO>> orders(@RequestParam(required = false) Integer status,
                                               @RequestParam(required = false) String keyword,
@@ -95,10 +101,16 @@ public class AdminMallController {
         return Result.ok(mallService.adminOrder(id));
     }
 
+    @Operation(summary = "按需查看订单收货人明文联系方式（记录审计日志）")
+    @GetMapping("/orders/{id}/contact")
+    public Result<Map<String, String>> contact(@PathVariable Long id) {
+        return Result.ok(mallService.adminContact(id));
+    }
+
     @Operation(summary = "发货并填写物流单号")
     @PostMapping("/orders/{id}/ship")
-    public Result<Void> ship(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        mallService.ship(id, body.get("company"), body.get("logisticsNo"));
+    public Result<Void> ship(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        mallService.ship(id, body == null ? null : body.get("company"), body == null ? null : body.get("logisticsNo"));
         return Result.ok();
     }
 }

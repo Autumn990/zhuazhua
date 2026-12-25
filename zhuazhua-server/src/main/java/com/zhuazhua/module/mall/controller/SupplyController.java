@@ -14,6 +14,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import javax.annotation.Resource;
+import java.util.List;
 
 @Tag(name = "宠物用品售卖")
 @RestController
@@ -21,6 +22,13 @@ import javax.annotation.Resource;
 public class SupplyController {
     @Resource
     private SupplyService supplyService;
+
+    @Anonymous
+    @Operation(summary = "宠物用品在售动态分类列表")
+    @GetMapping("/categories")
+    public Result<List<String>> categories() {
+        return Result.ok(supplyService.categories());
+    }
 
     @Anonymous
     @Operation(summary = "宠物用品在售列表：分类/关键词/城市筛选，按销量倒序")
@@ -47,6 +55,20 @@ public class SupplyController {
         return Result.ok(supplyService.myOrder(UserHolder.userId(), orderNo));
     }
 
+    @Operation(summary = "支付待支付用品订单")
+    @PostMapping("/orders/{orderNo}/pay")
+    public Result<Void> pay(@PathVariable Long orderNo) {
+        supplyService.pay(UserHolder.userId(), orderNo);
+        return Result.ok();
+    }
+
+    @Operation(summary = "取消待支付/待发货用品订单并回补库存")
+    @PostMapping("/orders/{orderNo}/cancel")
+    public Result<Void> cancel(@PathVariable Long orderNo) {
+        supplyService.cancel(UserHolder.userId(), orderNo);
+        return Result.ok();
+    }
+
     @Operation(summary = "确认收货（仅已发货订单）")
     @PostMapping("/orders/{orderNo}/confirm")
     public Result<Void> confirm(@PathVariable Long orderNo) {
@@ -61,7 +83,7 @@ public class SupplyController {
         return Result.ok(supplyService.detail(id));
     }
 
-    @Operation(summary = "购买宠物用品下单：校验并原子扣减库存，生成待发货订单")
+    @Operation(summary = "购买宠物用品下单：正价生成待支付订单，0元直接待发货")
     @PostMapping("/{id}/orders")
     public Result<SupplyOrderVO> buy(@PathVariable Long id, @Validated @RequestBody SupplyOrderForm form) {
         return Result.ok(supplyService.buy(id, UserHolder.userId(), form));

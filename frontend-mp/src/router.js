@@ -8,6 +8,7 @@ const routes = [
   { path: '/pages/pet/detail', component: () => import('@/pages/pet/detail.vue'), meta: { title: '宠物详情' } },
   { path: '/pages/pet/notice', component: () => import('@/pages/pet/notice.vue'), meta: { title: '领养须知' } },
   { path: '/pages/pet/publish', component: () => import('@/pages/pet/publish.vue'), meta: { title: '发布送养' } },
+  { path: '/pages/pet/favorites', component: () => import('@/pages/pet/favorites.vue'), meta: { title: '我的收藏' } },
   { path: '/pages/adoption/form', component: () => import('@/pages/adoption/form.vue'), meta: { title: '领养申请' } },
   { path: '/pages/adoption/progress', component: () => import('@/pages/adoption/progress.vue'), meta: { title: '领养进度' } },
   { path: '/pages/flash/index', component: () => import('@/pages/flash/index.vue'), meta: { title: '公益抢购', tab: true } },
@@ -28,6 +29,7 @@ const routes = [
   { path: '/pages/user/messages', component: () => import('@/pages/user/messages.vue'), meta: { title: '消息中心' } },
   { path: '/pages/user/my-pets', component: () => import('@/pages/user/my-pets.vue'), meta: { title: '我的发布' } },
   { path: '/pages/user/login', component: () => import('@/pages/user/login.vue'), meta: { title: '登录' } },
+  { path: '/:pathMatch(.*)*', redirect: '/pages/index/index' },
 ]
 
 export default createRouter({

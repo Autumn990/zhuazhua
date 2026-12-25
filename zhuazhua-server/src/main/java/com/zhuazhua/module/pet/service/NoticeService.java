@@ -7,6 +7,7 @@ import com.zhuazhua.common.BizException;
 import com.zhuazhua.common.ErrorCode;
 import com.zhuazhua.module.pet.entity.AdoptionNotice;
 import com.zhuazhua.module.pet.mapper.AdoptionNoticeMapper;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -42,24 +43,32 @@ public class NoticeService {
                 .orderByDesc(AdoptionNotice::getVersionNo).last("limit 1"));
     }
 
-    /** 发布新版：事务内下线旧版并插入新版，事务提交后再主动删缓存。 */
+    /** 发布新版：事务内下线旧版并插入新版，并发冲突返回 409，提交后主动删缓存。 */
     public AdoptionNotice publish(Long shelterId, String content) {
-        AdoptionNotice created = tx.execute(status -> {
-            AdoptionNotice last = noticeMapper.selectOne(new LambdaQueryWrapper<AdoptionNotice>()
-                    .eq(AdoptionNotice::getShelterId, shelterId)
-                    .orderByDesc(AdoptionNotice::getVersionNo).last("limit 1"));
-            noticeMapper.update(null, new LambdaUpdateWrapper<AdoptionNotice>()
-                    .eq(AdoptionNotice::getShelterId, shelterId).eq(AdoptionNotice::getStatus, 1)
-                    .set(AdoptionNotice::getStatus, 2));
-            AdoptionNotice n = new AdoptionNotice();
-            n.setShelterId(shelterId);
-            n.setVersionNo(last == null ? 1 : last.getVersionNo() + 1);
-            n.setContent(content);
-            n.setStatus(1);
-            n.setPublishTime(LocalDateTime.now());
-            noticeMapper.insert(n);
-            return n;
-        });
+        if (content != null && content.length() > 10000) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "领养须知内容最多 10000 字");
+        }
+        AdoptionNotice created;
+        try {
+            created = tx.execute(status -> {
+                AdoptionNotice last = noticeMapper.selectOne(new LambdaQueryWrapper<AdoptionNotice>()
+                        .eq(AdoptionNotice::getShelterId, shelterId)
+                        .orderByDesc(AdoptionNotice::getVersionNo).last("limit 1"));
+                noticeMapper.update(null, new LambdaUpdateWrapper<AdoptionNotice>()
+                        .eq(AdoptionNotice::getShelterId, shelterId).eq(AdoptionNotice::getStatus, 1)
+                        .set(AdoptionNotice::getStatus, 2));
+                AdoptionNotice n = new AdoptionNotice();
+                n.setShelterId(shelterId);
+                n.setVersionNo(last == null ? 1 : last.getVersionNo() + 1);
+                n.setContent(content);
+                n.setStatus(1);
+                n.setPublishTime(LocalDateTime.now());
+                noticeMapper.insert(n);
+                return n;
+            });
+        } catch (DuplicateKeyException e) {
+            throw new BizException(ErrorCode.CONFLICT, "版本发布冲突，请稍后重试");
+        }
         cacheClient.delete(CACHE_PREFIX + shelterId);
         return created;
     }

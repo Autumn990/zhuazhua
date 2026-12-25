@@ -24,7 +24,7 @@
           <div class="tl-step done"><span>✓</span><div><strong>提交领养申请</strong><small>已提交基础资料与问卷</small></div></div>
           <div class="tl-step" :class="a.application.status === 0 ? 'curr' : 'done'">
             <span>{{ a.application.status === 0 ? '●' : '✓' }}</span>
-            <div><strong>救助站审核资料</strong><small>{{ a.application.status === 2 ? a.application.rejectReason : '阳光流浪动物救助站审核' }}</small></div>
+            <div><strong>救助站审核资料</strong><small>{{ a.application.status === 2 ? a.application.rejectReason : (a.shelterName || '救助站审核') }}</small></div>
           </div>
           <div class="tl-step" :class="a.application.status === 1 ? 'done' : ''">
             <span>{{ a.application.status === 1 ? '✓' : '·' }}</span>

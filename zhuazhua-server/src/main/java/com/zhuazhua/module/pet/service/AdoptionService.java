@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zhuazhua.cache.CacheClient;
+import com.zhuazhua.common.AuditLogService;
 import com.zhuazhua.common.BizException;
 import com.zhuazhua.common.ErrorCode;
 import com.zhuazhua.common.PageResult;
@@ -16,22 +17,22 @@ import com.zhuazhua.module.pet.entity.Pet;
 import com.zhuazhua.module.pet.mapper.AdoptionApplicationMapper;
 import com.zhuazhua.module.pet.mapper.ApplicationTimelineMapper;
 import com.zhuazhua.module.pet.mapper.PetMapper;
+import com.zhuazhua.module.shelter.entity.Shelter;
+import com.zhuazhua.module.shelter.mapper.ShelterMapper;
 import com.zhuazhua.module.user.entity.User;
 import com.zhuazhua.module.user.mapper.UserMapper;
 import com.zhuazhua.module.user.service.MessageService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.stream.Collectors;
 
-/** 领养申请全流程。宠物状态：0待领养 1审核中 2已领养 3下架；申请状态：0待审核 1通过 2驳回。 */
+/** 领养申请全流程。宠物状态：0待领养 1审核中 2已领养 3下架；申请状态：0待审核 1通过 2驳回 3已取消。 */
 @Service
 public class AdoptionService {
     @Resource
@@ -48,6 +49,10 @@ public class AdoptionService {
     private CacheClient cacheClient;
     @Resource
     private RedisIdWorker idWorker;
+    @Autowired(required = false)
+    private ShelterMapper shelterMapper;
+    @Autowired(required = false)
+    private AuditLogService auditLogService;
 
     private void timeline(Long appId, String node, String remark) {
         ApplicationTimeline t = new ApplicationTimeline();
@@ -70,6 +75,9 @@ public class AdoptionService {
         Pet pet = petMapper.selectById(f.getPetId());
         if (pet == null || pet.getStatus() == PetService.STATUS_OFFLINE) {
             throw new BizException(ErrorCode.NOT_FOUND, "宠物不存在或已下架");
+        }
+        if (pet.getSource() != null && pet.getSource() == 1 && uid.equals(pet.getOwnerUserId())) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "不能申请领养自己送养的宠物");
         }
         Long dup = appMapper.selectCount(new LambdaQueryWrapper<AdoptionApplication>()
                 .eq(AdoptionApplication::getUserId, uid).eq(AdoptionApplication::getPetId, f.getPetId())
@@ -104,7 +112,7 @@ public class AdoptionService {
 
     public List<AdoptionVO> mine(Long uid) {
         List<AdoptionApplication> apps = appMapper.selectList(new LambdaQueryWrapper<AdoptionApplication>()
-                .eq(AdoptionApplication::getUserId, uid).orderByDesc(AdoptionApplication::getCreateTime));
+                .eq(AdoptionApplication::getUserId, uid).orderByDesc(AdoptionApplication::getCreateTime).last("LIMIT 100"));
         return toVOs(apps, false);
     }
 
@@ -129,7 +137,9 @@ public class AdoptionService {
         if (n == 0) {
             throw new BizException(ErrorCode.CONFLICT, "仅待审核状态的申请可撤回");
         }
-        movePet(a.getPetId(), 1, 0);
+        if (movePet(a.getPetId(), 1, 0) == 0) {
+            throw new BizException(ErrorCode.CONFLICT, "宠物状态已变更，无法撤回该申请");
+        }
         timeline(id, "用户取消申请", "申请人已主动撤回本次领养申请");
     }
 
@@ -152,10 +162,30 @@ public class AdoptionService {
         return toVOs(List.of(a), true).get(0);
     }
 
+    /** 按需查看领养人完整联系方式（带租户隔离、状态校验与审计日志）。 */
+    public Map<String, String> adminContact(Long id) {
+        AdoptionApplication a = appMapper.selectById(id);
+        if (a == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "申请不存在");
+        }
+        if (a.getStatus() == null || (a.getStatus() != 0 && a.getStatus() != 1)) {
+            throw new BizException(ErrorCode.FORBIDDEN, "仅待审核或已通过的申请可查看完整联系方式");
+        }
+        if (auditLogService != null) {
+            auditLogService.record("VIEW_ADOPTION_CONTACT", "adoption:" + id, "appNo=" + a.getAppNo());
+        }
+        Map<String, String> out = new LinkedHashMap<>();
+        out.put("realName", a.getRealName() == null ? "" : a.getRealName());
+        out.put("phone", a.getPhone() == null ? "" : a.getPhone());
+        return out;
+    }
+
     @Transactional(rollbackFor = Exception.class)
     public void approve(Long id, Long reviewerId) {
         AdoptionApplication a = review(id, reviewerId, 1, null);
-        movePet(a.getPetId(), 1, 2);
+        if (movePet(a.getPetId(), 1, 2) == 0) {
+            throw new BizException(ErrorCode.CONFLICT, "宠物状态已变更，无法通过该申请");
+        }
         timeline(id, "审核通过", "恭喜！救助站已通过您的申请，请与救助站联系办理领养手续");
         messageService.send(a.getUserId(), "ADOPTION", "领养申请已通过", "您的领养申请 " + a.getAppNo() + " 已通过审核", id);
     }
@@ -165,10 +195,16 @@ public class AdoptionService {
         if (!StringUtils.hasText(reason)) {
             throw new BizException("请填写驳回原因");
         }
-        AdoptionApplication a = review(id, reviewerId, 2, reason);
-        movePet(a.getPetId(), 1, 0);
-        timeline(id, "审核驳回", reason);
-        messageService.send(a.getUserId(), "ADOPTION", "领养申请未通过", "您的领养申请 " + a.getAppNo() + " 未通过：" + reason, id);
+        String trimmed = reason.trim();
+        if (trimmed.length() > 500) {
+            throw new BizException("驳回原因最多 500 字");
+        }
+        AdoptionApplication a = review(id, reviewerId, 2, trimmed);
+        if (movePet(a.getPetId(), 1, 0) == 0) {
+            throw new BizException(ErrorCode.CONFLICT, "宠物状态已变更，无法驳回该申请");
+        }
+        timeline(id, "审核驳回", trimmed);
+        messageService.send(a.getUserId(), "ADOPTION", "领养申请未通过", "您的领养申请 " + a.getAppNo() + " 未通过：" + trimmed, id);
     }
 
     /** 审核：仅待审核(0)可流转；appMapper 在 /admin 请求内自动附带 shelter_id，越权申请读取不到 -> 404。 */
@@ -195,6 +231,13 @@ public class AdoptionService {
         Map<Long, Pet> pets = petMapper.selectBatchIds(petIds).stream().collect(Collectors.toMap(Pet::getId, x -> x));
         Set<Long> uids = apps.stream().map(AdoptionApplication::getUserId).collect(Collectors.toSet());
         Map<Long, User> users = userMapper.selectBatchIds(uids).stream().collect(Collectors.toMap(User::getId, x -> x));
+        Map<Long, Shelter> shelters = Collections.emptyMap();
+        if (shelterMapper != null) {
+            Set<Long> sids = apps.stream().map(AdoptionApplication::getShelterId).filter(Objects::nonNull).collect(Collectors.toSet());
+            if (!sids.isEmpty()) {
+                shelters = shelterMapper.selectBatchIds(sids).stream().collect(Collectors.toMap(Shelter::getId, x -> x));
+            }
+        }
         List<AdoptionVO> out = new ArrayList<>();
         for (AdoptionApplication a : apps) {
             AdoptionVO v = new AdoptionVO();
@@ -203,6 +246,8 @@ public class AdoptionService {
             v.setPetId(a.getPetId());
             v.setPetName(p == null ? null : p.getName());
             v.setPetCover(p == null ? null : p.getCover());
+            Shelter sh = shelters.get(a.getShelterId());
+            v.setShelterName(sh == null ? null : sh.getName());
             User u = users.get(a.getUserId());
             v.setApplicantNickname(u == null ? null : u.getNickname());
             if (withTimeline) {

@@ -1,33 +1,28 @@
 import { defineStore } from 'pinia'
 import http from '@/api/http'
 
+function readStoredUser() {
+  const raw = localStorage.getItem('zz_admin_user')
+  if (!raw) return null
+  try { return JSON.parse(raw) } catch {
+    localStorage.removeItem('zz_admin_user')
+    localStorage.removeItem('zz_admin_token')
+    return null
+  }
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: localStorage.getItem('zz_admin_token') || '',
-    user: JSON.parse(localStorage.getItem('zz_admin_user') || 'null'),
+    user: readStoredUser(),
     shelter: null,
   }),
   getters: {
-    isLoggedIn: (s) => !!s.token && s.user?.role === 'SHELTER_ADMIN',
+    isLoggedIn: (s) => !!s.token && (s.user?.role === 'SHELTER_ADMIN' || s.user?.role === 'PLATFORM_ADMIN'),
   },
   actions: {
-    async sendCode(phone) {
-      return http.post('/api/auth/code', null, { params: { phone } })
-    },
-    async login(phone, code) {
-      const data = await http.post('/api/auth/login', { phone, code })
-      if (data.role !== 'SHELTER_ADMIN') {
-        throw new Error('该账号不是救助站管理员，请使用管理员账号登录')
-      }
-      this.token = data.token
-      this.user = data
-      localStorage.setItem('zz_admin_token', data.token)
-      localStorage.setItem('zz_admin_user', JSON.stringify(data))
-      await this.fetchShelter()
-      return data
-    },
     async fetchShelter() {
-      if (!this.token) return null
+      if (!this.token || this.user?.role !== 'SHELTER_ADMIN') return null
       try {
         this.shelter = await http.get('/admin/shelter')
       } catch {

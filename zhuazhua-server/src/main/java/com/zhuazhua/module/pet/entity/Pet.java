@@ -35,6 +35,16 @@ public class Pet {
     private String publisherName;
     @TableField(exist = false)
     private String publisherAvatar;
+    @TableField(exist = false)
+    private String shelterName;
+    @TableField(exist = false)
+    private String shelterAddress;
+    @TableField(exist = false)
+    private String shelterCity;
+    @TableField(exist = false)
+    private Integer shelterCertStatus;
+    @TableField(exist = false)
+    private Boolean favorited;
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 }

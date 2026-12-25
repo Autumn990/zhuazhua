@@ -25,7 +25,7 @@ public class OrderService {
     /**
      * 消费端下单：按 活动ID+用户ID 加 Redisson 分布式锁。
      * tryLock 不指定 leaseTime，启用看门狗自动续期(默认 30s，每 10s 续)；
-     * Redisson 以 UUID:threadId 标识持有者，unlock 只会释放自己持有的锁，不会误删。
+     * 区分“重复消息(orderNo 相同)”与“一人一单重复抢(不同 orderNo)”：后者归还多扣的 Redis 库存但不删已购 Set。
      */
     public void createOrder(OrderMessage om) {
         RLock lock = redisson.getLock("lock:order:" + om.getActivityId() + ":" + om.getUserId());
@@ -43,9 +43,27 @@ public class OrderService {
             txService.create(om);
             flashService.clearMarker(om.getOrderNo());
         } catch (DuplicateKeyException dup) {
-            // 重复消费或一人一单唯一键兜底命中：清理可能残留的异常 marker，视为已处理
-            flashService.clearMarker(om.getOrderNo());
-            log.warn("duplicate order message ignored, orderNo={}", om.getOrderNo());
+            String msg = dup.getMessage() == null ? "" : dup.getMessage();
+            if (msg.contains("uk_activity_user")) {
+                // 不同 orderNo 触发一人一单唯一键：仅回滚多扣的 Redis 库存，保留已购标记
+                flashService.rollbackStockOnly(om.getActivityId());
+                flashService.markFailed(om.getOrderNo(), OrderTxService.MSG_ALREADY_ORDERED);
+                log.warn("duplicate user order blocked by uk_activity_user, stock restored, orderNo={}", om.getOrderNo());
+            } else {
+                // 同一消息重复消费：幂等忽略
+                flashService.clearMarker(om.getOrderNo());
+                log.warn("duplicate order message ignored, orderNo={}", om.getOrderNo());
+            }
+        } catch (BizException be) {
+            if (ErrorCode.CONFLICT.getCode() == be.getCode()
+                    && OrderTxService.MSG_ALREADY_ORDERED.equals(be.getMessage())) {
+                // 用户已有有效订单：仅回滚多扣库存，保留 users Set 中的合法已购记录
+                flashService.rollbackStockOnly(om.getActivityId());
+                flashService.markFailed(om.getOrderNo(), be.getMessage());
+                log.warn("repeat grab rejected for already-ordered user, stock restored, orderNo={}", om.getOrderNo());
+                return;
+            }
+            throw be;
         } finally {
             if (lock.isHeldByCurrentThread()) {
                 lock.unlock();

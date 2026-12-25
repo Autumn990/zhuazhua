@@ -1,9 +1,14 @@
 <template>
   <div class="mp-page">
-    <div class="av-center">
-      <div class="av-big">{{ (form.nickname || '爪').slice(0, 1) }}<span class="cam-dot">📷</span></div>
+    <label class="av-center" style="cursor:pointer">
+      <input type="file" accept="image/*" hidden @change="onPickAvatar" />
+      <div class="av-big">
+        <img v-if="form.avatar" :src="form.avatar" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" />
+        <span v-else>{{ (form.nickname || '爪').slice(0, 1) }}</span>
+        <span class="cam-dot">📷</span>
+      </div>
       <div class="muted" style="font-size:12px;margin-top:8px">点击更换头像</div>
-    </div>
+    </label>
 
     <div class="mp-card form-card">
       <div class="f-row"><span>昵称</span><input v-model="form.nickname" class="f-in" /></div>
@@ -25,6 +30,14 @@
     </div>
 
     <button class="mp-btn mp-btn-primary" style="margin-top:16px" @click="save">保存修改</button>
+
+    <div class="mp-card form-card" style="margin-top:16px">
+      <div class="f-row" style="font-weight:700"><span>修改登录密码</span></div>
+      <div class="f-row"><span>原密码</span><input v-model="pwdForm.oldPassword" type="password" class="f-in" placeholder="请输入原密码" /></div>
+      <div class="f-row"><span>新密码</span><input v-model="pwdForm.newPassword" type="password" class="f-in" placeholder="6~32 位" /></div>
+      <div class="f-row" style="border-bottom:none"><span>确认密码</span><input v-model="pwdForm.confirmPassword" type="password" class="f-in" placeholder="再次输入新密码" /></div>
+    </div>
+    <button class="mp-btn mp-btn-outline" style="margin-top:12px" @click="changePwd">修改密码并重新登录</button>
   </div>
 </template>
 
@@ -37,23 +50,53 @@ import { syncCityFromUser } from '@/utils/city'
 
 const router = useRouter()
 const phone = ref('')
-const form = reactive({ nickname: '', city: '', bio: '' })
+const form = reactive({ nickname: '', avatar: '', city: '', bio: '' })
+const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 
 onMounted(async () => {
   const me = await http.get('/api/user/me')
   phone.value = me.phone || ''
-  Object.assign(form, { nickname: me.nickname || '', city: normalizeCity(me.city) || '', bio: me.bio || '' })
+  Object.assign(form, { nickname: me.nickname || '', avatar: me.avatar || '', city: normalizeCity(me.city) || '', bio: me.bio || '' })
 })
+async function onPickAvatar(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) return toast('头像不能超过 5MB')
+  const fd = new FormData()
+  fd.append('file', file)
+  form.avatar = await http.post('/api/upload', fd)
+  toast('头像已上传，请点击保存修改')
+}
 async function save() {
+  if (!form.nickname.trim()) return toast('昵称不能为空')
   await http.put('/api/user/me', form)
   const u = getUser()
   if (u) {
+    u.nickname = form.nickname.trim()
+    u.avatar = form.avatar
     u.city = form.city
     localStorage.setItem('zz_mp_user', JSON.stringify(u))
   }
   syncCityFromUser({ city: form.city })
   toast('资料已保存')
   router.back()
+}
+async function changePwd() {
+  if (!pwdForm.oldPassword || !pwdForm.newPassword || !pwdForm.confirmPassword) {
+    return toast('请完整填写密码信息')
+  }
+  if (pwdForm.newPassword.length < 6 || pwdForm.newPassword.length > 32) {
+    return toast('新密码长度需在 6~32 位之间')
+  }
+  if (pwdForm.newPassword !== pwdForm.confirmPassword) {
+    return toast('两次输入的新密码不一致')
+  }
+  await http.post('/api/user/password', pwdForm)
+  localStorage.removeItem('zz_mp_token')
+  localStorage.removeItem('zz_mp_user')
+  toast('密码已修改，请重新登录')
+  router.replace('/pages/user/login')
 }
 </script>
 

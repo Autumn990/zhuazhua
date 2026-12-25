@@ -5,14 +5,18 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zhuazhua.common.BizException;
+import com.zhuazhua.common.CityUtils;
 import com.zhuazhua.common.ErrorCode;
 import com.zhuazhua.common.PageResult;
 import com.zhuazhua.module.community.dto.*;
 import com.zhuazhua.module.community.entity.*;
 import com.zhuazhua.module.community.mapper.*;
+import com.zhuazhua.module.shelter.entity.Shelter;
+import com.zhuazhua.module.shelter.mapper.ShelterMapper;
 import com.zhuazhua.module.user.entity.User;
 import com.zhuazhua.module.user.mapper.UserMapper;
 import com.zhuazhua.module.user.service.MessageService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -39,8 +43,10 @@ public class CommunityService {
     private UserMapper userMapper;
     @Resource
     private MessageService messageService;
+    @Autowired(required = false)
+    private ShelterMapper shelterMapper;
     @Value("${zhuazhua.report.default-shelter-id:1}")
-    private Long defaultReportShelterId;
+    private Long defaultReportShelterId = 1L;
 
     // ---------------- 动态 ----------------
 
@@ -57,17 +63,31 @@ public class CommunityService {
             }
             w.in(Post::getUserId, ids).orderByDesc(Post::getCreateTime);
         } else if ("city".equals(tab)) {
-            String c = StringUtils.hasText(city) ? city : me == null ? null : userMapper.selectById(me).getCity();
-            if (!StringUtils.hasText(c)) {
-                // 游客未指定城市时不返回全量动态，由前端引导登录或选择城市
+            User meUser = me == null ? null : userMapper.selectById(me);
+            String c = StringUtils.hasText(city) ? city : (meUser == null ? null : meUser.getCity());
+            String norm = CityUtils.normalize(c);
+            if (!StringUtils.hasText(norm)) {
                 return new PageResult<>(0, new ArrayList<>());
             }
-            w.eq(Post::getCity, c).orderByDesc(Post::getCreateTime);
+            w.in(Post::getCity, List.of(norm, norm + "市")).orderByDesc(Post::getCreateTime);
         } else {
             w.last("ORDER BY (like_count * 2 + comment_count) DESC, create_time DESC");
         }
         Page<Post> p = postMapper.selectPage(new Page<>(page, size), w);
         return new PageResult<>(p.getTotal(), toVOs(p.getRecords(), me));
+    }
+
+    /** 搜索正常状态动态。 */
+    public List<PostVO> searchPosts(String keyword, Long me, int limit) {
+        if (!StringUtils.hasText(keyword)) {
+            return new ArrayList<>();
+        }
+        Page<Post> p = postMapper.selectPage(new Page<>(1, Math.min(Math.max(limit, 1), 20)),
+                new LambdaQueryWrapper<Post>()
+                        .eq(Post::getStatus, 1)
+                        .and(w -> w.like(Post::getContent, keyword.trim()).or().like(Post::getTopic, keyword.trim()))
+                        .orderByDesc(Post::getCreateTime));
+        return toVOs(p.getRecords(), me);
     }
 
     public PageResult<PostVO> userPosts(Long uid, Long me, int page, int size) {
@@ -78,7 +98,7 @@ public class CommunityService {
 
     public PostVO detail(Long id, Long me) {
         Post p = postMapper.selectById(id);
-        if (p == null || p.getStatus() != 1) {
+        if (p == null || p.getStatus() == null || p.getStatus() != 1) {
             throw new BizException(ErrorCode.NOT_FOUND, "动态不存在或已被删除");
         }
         return toVOs(List.of(p), me).get(0);
@@ -93,18 +113,20 @@ public class CommunityService {
                 }
             }
         }
-        // 用户选定的封面放到首位：列表页只展示第一张，详情页按此顺序展示全部图片
         if (StringUtils.hasText(f.getCover())) {
             String cover = f.getCover().trim();
             if (images.remove(cover)) {
                 images.add(0, cover);
             }
         }
+        User author = userMapper.selectById(uid);
+        String rawCity = StringUtils.hasText(f.getCity()) ? f.getCity() : (author == null ? null : author.getCity());
+        String normCity = CityUtils.normalize(rawCity);
         Post p = new Post();
         p.setUserId(uid);
         p.setContent(f.getContent());
         p.setImagesJson(images.isEmpty() ? null : JSONUtil.toJsonStr(images));
-        p.setCity(StringUtils.hasText(f.getCity()) ? f.getCity() : userMapper.selectById(uid).getCity());
+        p.setCity(normCity.isEmpty() ? null : normCity);
         p.setTopic(f.getTopic());
         p.setLikeCount(0);
         p.setCommentCount(0);
@@ -123,7 +145,7 @@ public class CommunityService {
         }
     }
 
-    /** 仅评论作者本人可删除自己的评论（软删除并扣减评论数）。 */
+    /** 仅评论作者本人可删除自己的评论（软删除，并同步软删直接子回复且按实际行数扣减评论数）。 */
     @Transactional(rollbackFor = Exception.class)
     public void deleteComment(Long uid, Long postId, Long commentId) {
         int n = commentMapper.update(null, new LambdaUpdateWrapper<PostComment>()
@@ -133,16 +155,20 @@ public class CommunityService {
         if (n == 0) {
             throw new BizException(ErrorCode.NOT_FOUND, "评论不存在或无权删除");
         }
-        changeCount(postId, "comment_count", -1);
+        int childRemoved = commentMapper.update(null, new LambdaUpdateWrapper<PostComment>()
+                .eq(PostComment::getPostId, postId)
+                .eq(PostComment::getParentId, commentId)
+                .eq(PostComment::getStatus, 1)
+                .set(PostComment::getStatus, 0));
+        changeCount(postId, "comment_count", -(n + childRemoved));
     }
 
     /** 点赞/取消点赞(切换)。(post_id,user_id) 唯一键保证并发不重复计数。 */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> toggleLike(Long uid, Long postId) {
-        // 锁定动态行，串行化同一动态的并发点赞/取消，避免 post_like 唯一索引间隙锁与 post 行锁交叉死锁
         Post post = postMapper.selectOne(new LambdaQueryWrapper<Post>()
                 .eq(Post::getId, postId).last("FOR UPDATE"));
-        if (post == null || post.getStatus() != 1) {
+        if (post == null || post.getStatus() == null || post.getStatus() != 1) {
             throw new BizException(ErrorCode.NOT_FOUND, "动态不存在");
         }
         int removed = likeMapper.delete(new LambdaQueryWrapper<PostLike>().eq(PostLike::getPostId, postId).eq(PostLike::getUserId, uid));
@@ -158,20 +184,26 @@ public class CommunityService {
                 likeMapper.insert(l);
                 changeCount(postId, "like_count", 1);
                 if (!post.getUserId().equals(uid)) {
-                    messageService.send(post.getUserId(), "INTERACT", "有人赞了你的动态", userMapper.selectById(uid).getNickname() + " 赞了你的动态", postId);
+                    String nick = safeNickname(uid);
+                    messageService.send(post.getUserId(), "INTERACT", "有人赞了你的动态", nick + " 赞了你的动态", postId);
                 }
             } catch (DuplicateKeyException ignore) {
-                // 并发重复点赞，视为已点赞
             }
             liked = true;
         }
-        int count = postMapper.selectById(postId).getLikeCount();
+        Post latest = postMapper.selectById(postId);
+        int count = latest == null || latest.getLikeCount() == null ? 0 : latest.getLikeCount();
         return Map.of("liked", liked, "likeCount", count);
     }
 
     private void changeCount(Long postId, String col, int delta) {
         postMapper.update(null, new LambdaUpdateWrapper<Post>().eq(Post::getId, postId)
                 .setSql(col + " = GREATEST(" + col + " + (" + delta + "), 0)"));
+    }
+
+    private String safeNickname(Long uid) {
+        User u = userMapper.selectById(uid);
+        return (u == null || !StringUtils.hasText(u.getNickname())) ? "爪友" : u.getNickname();
     }
 
     // ---------------- 评论 ----------------
@@ -183,9 +215,20 @@ public class CommunityService {
         }
         Page<PostComment> p = commentMapper.selectPage(new Page<>(page, size), new LambdaQueryWrapper<PostComment>()
                 .eq(PostComment::getPostId, postId).eq(PostComment::getStatus, 1).orderByDesc(PostComment::getCreateTime));
-        Map<Long, User> users = userMap(p.getRecords().stream().map(PostComment::getUserId).collect(Collectors.toSet()));
+        List<PostComment> records = p.getRecords();
+        Set<Long> parentIds = records.stream()
+                .map(PostComment::getParentId)
+                .filter(pid -> pid != null && pid > 0L)
+                .collect(Collectors.toSet());
+        Map<Long, PostComment> parentMap = parentIds.isEmpty() ? Collections.emptyMap()
+                : commentMapper.selectBatchIds(parentIds).stream()
+                .collect(Collectors.toMap(PostComment::getId, x -> x, (a, b) -> a));
+        Set<Long> userIds = new HashSet<>();
+        records.stream().map(PostComment::getUserId).filter(Objects::nonNull).forEach(userIds::add);
+        parentMap.values().stream().map(PostComment::getUserId).filter(Objects::nonNull).forEach(userIds::add);
+        Map<Long, User> users = userMap(userIds);
         List<CommentVO> list = new ArrayList<>();
-        for (PostComment c : p.getRecords()) {
+        for (PostComment c : records) {
             CommentVO v = new CommentVO();
             v.setId(c.getId());
             v.setUserId(c.getUserId());
@@ -193,6 +236,13 @@ public class CommunityService {
             v.setNickname(u == null ? null : u.getNickname());
             v.setAvatar(u == null ? null : u.getAvatar());
             v.setParentId(c.getParentId());
+            if (c.getParentId() != null && c.getParentId() > 0L) {
+                PostComment parent = parentMap.get(c.getParentId());
+                if (parent != null) {
+                    User pu = users.get(parent.getUserId());
+                    v.setReplyToNickname(pu == null ? "爪友" : pu.getNickname());
+                }
+            }
             v.setContent(c.getContent());
             v.setCreateTime(c.getCreateTime());
             list.add(v);
@@ -206,8 +256,15 @@ public class CommunityService {
             throw new BizException("评论内容为 1-500 字");
         }
         Post post = postMapper.selectById(postId);
-        if (post == null || post.getStatus() != 1) {
+        if (post == null || post.getStatus() == null || post.getStatus() != 1) {
             throw new BizException(ErrorCode.NOT_FOUND, "动态不存在");
+        }
+        PostComment parent = null;
+        if (parentId != null && parentId != 0L) {
+            parent = commentMapper.selectById(parentId);
+            if (parent == null || !postId.equals(parent.getPostId()) || !Integer.valueOf(1).equals(parent.getStatus())) {
+                throw new BizException(ErrorCode.NOT_FOUND, "父评论不存在或不属于该动态");
+            }
         }
         PostComment c = new PostComment();
         c.setPostId(postId);
@@ -217,9 +274,15 @@ public class CommunityService {
         c.setStatus(1);
         commentMapper.insert(c);
         changeCount(postId, "comment_count", 1);
+        String preview = content.length() > 200 ? content.substring(0, 200) + "…" : content;
+        String senderNick = safeNickname(uid);
         if (!post.getUserId().equals(uid)) {
-            String preview = content.length() > 200 ? content.substring(0, 200) + "…" : content;
-            messageService.send(post.getUserId(), "INTERACT", "有人评论了你的动态", userMapper.selectById(uid).getNickname() + "：" + preview, postId);
+            messageService.send(post.getUserId(), "INTERACT", "有人评论了你的动态", senderNick + "：" + preview, postId);
+        }
+        if (parent != null && parent.getUserId() != null
+                && !parent.getUserId().equals(uid)
+                && !parent.getUserId().equals(post.getUserId())) {
+            messageService.send(parent.getUserId(), "INTERACT", "有人回复了你的评论", senderNick + "：" + preview, postId);
         }
         return c.getId();
     }
@@ -238,9 +301,8 @@ public class CommunityService {
         f.setFollowUserId(target);
         try {
             followMapper.insert(f);
-            messageService.send(target, "INTERACT", "你有新的粉丝", userMapper.selectById(me).getNickname() + " 关注了你", me);
+            messageService.send(target, "INTERACT", "你有新的粉丝", safeNickname(me) + " 关注了你", me);
         } catch (DuplicateKeyException ignore) {
-            // 已关注，幂等
         }
     }
 
@@ -249,11 +311,24 @@ public class CommunityService {
     }
 
     private List<Long> followingIds(Long uid) {
-        return followMapper.selectList(new LambdaQueryWrapper<Follow>().eq(Follow::getUserId, uid))
+        return followMapper.selectList(new LambdaQueryWrapper<Follow>()
+                        .select(Follow::getFollowUserId)
+                        .eq(Follow::getUserId, uid))
                 .stream().map(Follow::getFollowUserId).collect(Collectors.toList());
     }
 
-    /** 关注列表(following)或粉丝列表(followers)。 */
+    /** 仅查询指定目标集合中的关注关系，避免每次渲染全量拉取用户关注列表。 */
+    private Set<Long> followedSubset(Long me, Collection<Long> targetIds) {
+        if (me == null || targetIds == null || targetIds.isEmpty()) {
+            return Set.of();
+        }
+        return followMapper.selectList(new LambdaQueryWrapper<Follow>()
+                        .select(Follow::getFollowUserId)
+                        .eq(Follow::getUserId, me)
+                        .in(Follow::getFollowUserId, targetIds))
+                .stream().map(Follow::getFollowUserId).collect(Collectors.toSet());
+    }
+
     public PageResult<UserBriefVO> followList(Long uid, boolean followers, Long me, int page, int size) {
         Page<Follow> p = followMapper.selectPage(new Page<>(page, size), new LambdaQueryWrapper<Follow>()
                 .eq(followers ? Follow::getFollowUserId : Follow::getUserId, uid).orderByDesc(Follow::getId));
@@ -261,7 +336,6 @@ public class CommunityService {
         return new PageResult<>(p.getTotal(), briefs(ids, me));
     }
 
-    /** 共同关注：我关注的人 ∩ 对方关注的人。 */
     public List<UserBriefVO> commonFollows(Long me, Long other) {
         Set<Long> mine = new HashSet<>(followingIds(me));
         List<Long> common = followingIds(other).stream().filter(mine::contains).collect(Collectors.toList());
@@ -283,25 +357,44 @@ public class CommunityService {
 
     // ---------------- 举报 ----------------
 
+    /** 举报动态：仅正常状态动态可举报；优先路由至动态同城救助站，无匹配时兜底默认站。 */
     public void report(Long uid, Long postId, String reason) {
         if (!StringUtils.hasText(reason)) {
             throw new BizException("请填写举报原因");
         }
-        if (postMapper.selectById(postId) == null) {
-            throw new BizException(ErrorCode.NOT_FOUND, "动态不存在");
+        String trimmed = reason.trim();
+        if (trimmed.length() > 200) {
+            throw new BizException("举报原因最多 200 字");
+        }
+        Post post = postMapper.selectById(postId);
+        if (post == null || post.getStatus() == null || post.getStatus() != 1) {
+            throw new BizException(ErrorCode.NOT_FOUND, "动态不存在或已下架");
         }
         Long dup = reportMapper.selectCount(new LambdaQueryWrapper<PostReport>()
                 .eq(PostReport::getPostId, postId).eq(PostReport::getReporterId, uid).eq(PostReport::getStatus, 0));
-        if (dup > 0) {
+        if (dup != null && dup > 0) {
             throw new BizException(ErrorCode.CONFLICT, "您已举报过该动态，请等待处理");
         }
         PostReport r = new PostReport();
         r.setPostId(postId);
         r.setReporterId(uid);
-        r.setShelterId(defaultReportShelterId);
-        r.setReason(reason);
+        r.setShelterId(resolveReportShelterId(post.getCity()));
+        r.setReason(trimmed);
         r.setStatus(0);
         reportMapper.insert(r);
+    }
+
+    private Long resolveReportShelterId(String city) {
+        String norm = CityUtils.normalize(city);
+        if (shelterMapper != null && StringUtils.hasText(norm)) {
+            List<Shelter> shelters = shelterMapper.selectList(new LambdaQueryWrapper<Shelter>().orderByAsc(Shelter::getId));
+            for (Shelter sh : shelters) {
+                if (norm.equals(CityUtils.cityOfAddress(sh.getAddress()))) {
+                    return sh.getId();
+                }
+            }
+        }
+        return defaultReportShelterId;
     }
 
     // ---------------- 组装 ----------------
@@ -315,7 +408,7 @@ public class CommunityService {
 
     private List<UserBriefVO> briefs(List<Long> ids, Long me) {
         Map<Long, User> users = userMap(ids);
-        Set<Long> mineFollow = me == null ? Set.of() : new HashSet<>(followingIds(me));
+        Set<Long> mineFollow = followedSubset(me, ids);
         List<UserBriefVO> out = new ArrayList<>();
         for (Long id : ids) {
             User u = users.get(id);
@@ -337,11 +430,12 @@ public class CommunityService {
         if (posts.isEmpty()) {
             return new ArrayList<>();
         }
-        Map<Long, User> users = userMap(posts.stream().map(Post::getUserId).collect(Collectors.toSet()));
+        Set<Long> authorIds = posts.stream().map(Post::getUserId).collect(Collectors.toSet());
+        Map<Long, User> users = userMap(authorIds);
         Set<Long> liked = me == null ? Set.of() : likeMapper.selectList(new LambdaQueryWrapper<PostLike>()
                         .eq(PostLike::getUserId, me).in(PostLike::getPostId, posts.stream().map(Post::getId).collect(Collectors.toList())))
                 .stream().map(PostLike::getPostId).collect(Collectors.toSet());
-        Set<Long> following = me == null ? Set.of() : new HashSet<>(followingIds(me));
+        Set<Long> following = followedSubset(me, authorIds);
         List<PostVO> out = new ArrayList<>();
         for (Post p : posts) {
             PostVO v = new PostVO();

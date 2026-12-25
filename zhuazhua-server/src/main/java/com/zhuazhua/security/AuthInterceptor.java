@@ -36,11 +36,16 @@ public class AuthInterceptor implements HandlerInterceptor {
             return reject(resp, 403, ErrorCode.FORBIDDEN);
         }
         if (adminPath) {
-            if (!LoginUser.ROLE_SHELTER_ADMIN.equals(user.getRole()) || user.getShelterId() == null) {
-                return reject(resp, 403, ErrorCode.FORBIDDEN);
+            if (LoginUser.ROLE_PLATFORM_ADMIN.equals(user.getRole())) {
+                // 平台超管：仅在 @RequireRole 显式放行的接口内跨站操作（不设置 shelterScope）
+                UserHolder.setShelterScope(null);
+            } else {
+                if (!LoginUser.ROLE_SHELTER_ADMIN.equals(user.getRole()) || user.getShelterId() == null) {
+                    return reject(resp, 403, ErrorCode.FORBIDDEN);
+                }
+                // 数据隔离：救助站管理端所有查询以会话 shelterId 为边界
+                UserHolder.setShelterScope(user.getShelterId());
             }
-            // 数据隔离：管理端所有查询以会话 shelterId 为边界
-            UserHolder.setShelterScope(user.getShelterId());
         }
         return true;
     }

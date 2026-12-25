@@ -32,8 +32,12 @@
           <div class="rp-title">{{ resultState.title }}</div>
           <div class="rp-desc">{{ resultState.desc }}</div>
           <div v-if="orderNo" class="rp-no">订单号：{{ orderNo }}</div>
-          <div v-if="resultState.goOrders" style="margin-top:10px">
+          <div v-if="resultState.goOrders" style="margin-top:10px;display:flex;gap:8px">
             <router-link to="/profile?tab=orders" class="btn btn-green btn-sm">查看我的订单</router-link>
+          </div>
+          <div v-if="resultState.retryPoll" style="margin-top:10px;display:flex;gap:8px">
+            <button class="btn btn-primary btn-sm" @click="startPoll(orderNo)">重新查询状态</button>
+            <router-link to="/profile?tab=orders" class="btn btn-outline btn-sm">前往我的订单</router-link>
           </div>
         </div>
       </div>
@@ -54,10 +58,10 @@ const act = ref(null)
 const grabbing = ref(false)
 const orderNo = ref('')
 const resultState = ref(null)
-const form = reactive({ receiver: '张三', receiverPhone: '13800000003', address: '上海市浦东新区阳光路 88 号' })
+const form = reactive({ receiver: '', receiverPhone: '', address: '' })
 let pollTimer = null
 
-const phaseText = { ONGOING: '进行中', NOT_STARTED: '待开始', ENDED: '已结束', SOLD_OUT: '已售罄', CLOSED: '已关闭' }
+const phaseText = { ONGOING: '进行中', NOT_STARTED: '待开始', NOT_WARMED: '暂不可抢', ENDED: '已结束', SOLD_OUT: '已售罄', CLOSED: '已关闭', DRAFT: '未发布' }
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 
 async function load() {
@@ -69,6 +73,9 @@ async function onGrab() {
     toast('请先登录后抢购')
     return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
   }
+  if (!form.receiver.trim()) return toast('请填写收货人姓名')
+  if (!/^1[3-9]\d{9}$/.test(form.receiverPhone.trim())) return toast('请填写正确的收货手机号')
+  if (!form.address.trim()) return toast('请填写收货地址')
   grabbing.value = true
   resultState.value = null
   orderNo.value = ''
@@ -94,24 +101,40 @@ async function onGrab() {
 }
 
 function startPoll(no) {
+  if (!no) return
+  clearInterval(pollTimer)
   let count = 0
   pollTimer = setInterval(async () => {
     count += 1
     try {
       const st = await http.get(`/api/orders/${no}/status`)
-      if (st.status === 'PENDING_SHIP' || st.status === 'SHIPPED' || st.status === 'DONE') {
+      if (st.status === 'WAIT_PAY') {
+        clearInterval(pollTimer)
+        resultState.value = {
+          cls: 'warn', title: '⏳ 抢购成功，请前往订单完成支付',
+          desc: '订单已生成但尚未支付，请在「我的公益订单」中完成支付或取消。', goOrders: true,
+        }
+        load()
+      } else if (st.status === 'PENDING_SHIP' || st.status === 'SHIPPED' || st.status === 'DONE') {
         clearInterval(pollTimer)
         resultState.value = {
           cls: 'success', title: '🎉 抢购成功！订单已创建',
           desc: '订单当前状态：待发货，请留意物流通知。', goOrders: true,
         }
         load()
-      } else if (st.status === 'FAILED') {
+      } else if (st.status === 'FAILED' || st.status === 'CANCELLED') {
         clearInterval(pollTimer)
         resultState.value = { cls: 'fail', title: '创建失败', desc: st.failReason || '已退回抢购资格，请重试' }
       }
     } catch { /* retry */ }
-    if (count >= 20) clearInterval(pollTimer)
+    if (count >= 20) {
+      clearInterval(pollTimer)
+      resultState.value = {
+        cls: 'warn', title: '订单仍在处理中',
+        desc: '暂未收到最终状态，请稍后手动刷新或前往订单列表确认，请勿重复抢购。',
+        retryPoll: true,
+      }
+    }
   }, 800)
 }
 

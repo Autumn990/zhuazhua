@@ -16,6 +16,8 @@ public class ActivityVO {
     private String title;
     private Long productId;
     private String productName;
+    /** 关联商品分类（用于商城动态分类筛选） */
+    private String category;
     private String cover;
     private BigDecimal originalPrice;
     private BigDecimal flashPrice;
@@ -27,6 +29,6 @@ public class ActivityVO {
     /** 后台字段：0未发布 1已发布 2已关闭 */
     private Integer status;
     private Integer warmedUp;
-    /** DRAFT(未发布) / NOT_STARTED / ONGOING / SOLD_OUT / ENDED / CLOSED */
+    /** DRAFT(未发布) / NOT_STARTED / ONGOING / NOT_WARMED / SOLD_OUT / ENDED / CLOSED */
     private String phase;
 }

@@ -44,10 +44,11 @@ const router = useRouter()
 const petId = Number(route.query.petId || 0)
 const petName = route.query.name || ''
 const userCity = normalizeCity(getUser()?.city)
+const isPlainPhone = (v) => /^1[3-9]\d{9}$/.test(String(v || '').trim())
 const form = reactive({
-  realName: '', phone: getUser()?.phone || '', occupation: '',
+  realName: '', phone: isPlainPhone(getUser()?.phone) ? getUser().phone : '', occupation: '',
   city: ALL_CITIES.includes(userCity) ? userCity : '上海',
-  housing: '自有住房', hasExperience: 1, familyAgree: true, reason: '',
+  housing: '自有住房', hasExperience: 1, familyAgree: false, reason: '',
 })
 
 async function submit() {

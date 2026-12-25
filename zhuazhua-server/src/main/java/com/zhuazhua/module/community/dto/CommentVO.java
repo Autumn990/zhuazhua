@@ -11,6 +11,7 @@ public class CommentVO {
     private String nickname;
     private String avatar;
     private Long parentId;
+    private String replyToNickname;
     private String content;
     private LocalDateTime createTime;
 }

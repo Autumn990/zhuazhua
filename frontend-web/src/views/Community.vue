@@ -13,7 +13,7 @@
       </select>
       <div class="rail-div"></div>
       <div style="font-weight:700;font-size:13px;padding:4px 10px 8px">热门话题</div>
-      <div v-for="tp in ['#领养日记', '#同城救助', '#科学养宠', '#毛孩子日常']" :key="tp" class="topic-row">{{ tp }}</div>
+      <div v-for="tp in ['#领养日记', '#同城救助', '#科学养宠', '#毛孩子日常']" :key="tp" class="topic-row" style="cursor:pointer" @click="filterTopic(tp)">{{ tp }}</div>
     </aside>
 
     <!-- 中栏：动态流 -->
@@ -49,17 +49,21 @@
         </div>
       </div>
       <div v-else class="empty-box">{{ tab === 'follow' && !userStore.isLoggedIn ? '登录后查看关注动态' : tab === 'city' ? '该城市暂无动态，换个城市看看' : '暂无动态' }}</div>
+      <div v-if="totalPages > 1" class="pager-bar">
+        <button class="btn btn-outline btn-sm" :disabled="page <= 1" @click="load(page - 1)">上一页</button>
+        <span class="muted" style="font-size:13px">{{ page }} / {{ totalPages }}</span>
+        <button class="btn btn-outline btn-sm" :disabled="page >= totalPages" @click="load(page + 1)">下一页</button>
+      </div>
     </section>
 
     <!-- 右栏：发布按钮 + 热门话题榜 -->
     <aside class="right-rail">
       <button class="btn btn-primary" style="width:100%;margin-bottom:14px" @click="openPublish">+ 发布新动态</button>
       <div class="card" style="padding:16px">
-        <h4 style="margin:0 0 12px">热门公益话题榜</h4>
-        <div v-for="(h, i) in hotBoard" :key="h.t" class="hb-row">
+        <h4 style="margin:0 0 12px">推荐话题</h4>
+        <div v-for="(h, i) in hotBoard" :key="h.t" class="hb-row" style="cursor:pointer" @click="filterTopic(h.t)">
           <span class="hb-idx" :class="{ top: i < 3 }">{{ i + 1 }}</span>
           <span style="flex:1">{{ h.t }}</span>
-          <span class="muted" style="font-size:12px">{{ h.c }}</span>
         </div>
       </div>
     </aside>
@@ -67,8 +71,8 @@
     <div v-if="pubOpen" class="modal-mask" @click.self="pubOpen = false">
       <div class="modal-box">
         <h3 style="margin-top:0">发布动态</h3>
-        <textarea v-model="pubForm.content" class="textarea" rows="5" maxlength="500" placeholder="记录一下毛孩子今天的新技能或温暖瞬间..."></textarea>
-        <div class="muted" style="font-size:12px;text-align:right;margin-top:4px">{{ pubForm.content.length }}/500</div>
+        <textarea v-model="pubForm.content" class="textarea" rows="5" maxlength="2000" placeholder="记录一下毛孩子今天的新技能或温暖瞬间..."></textarea>
+        <div class="muted" style="font-size:12px;text-align:right;margin-top:4px">{{ pubForm.content.length }}/2000</div>
 
         <div class="pub-imgs">
           <div v-for="(img, i) in pubForm.images" :key="img" class="pub-img" :class="{ cover: pubForm.cover === img }">
@@ -111,7 +115,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import http, { toast } from '@/api/http'
 import { excerpt } from '@/utils/text'
@@ -123,48 +127,59 @@ const router = useRouter()
 const userStore = useUserStore()
 const tab = ref('recommend')
 const list = ref([])
+const page = ref(1)
+const pageSize = 10
+const total = ref(0)
+const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const city = ref(currentCity.value)
 const pubOpen = ref(false)
 const uploading = ref(false)
 const topics = ['领养日记', '同城救助', '毛孩子日常', '科学养宠']
 const pubForm = reactive({ content: '', city: city.value, topic: '领养日记', images: [], cover: '' })
 const hotBoard = [
-  { t: '#流浪猫暖冬计划#', c: '12.4w' },
-  { t: '#同城领养日记#', c: '8.9w' },
-  { t: '#科学养宠101#', c: '6.5w' },
-  { t: '#社区流浪动物救助#', c: '5.2w' },
+  { t: '#领养日记' },
+  { t: '#同城救助' },
+  { t: '#科学养宠' },
+  { t: '#毛孩子日常' },
 ]
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
 
-async function load() {
-  const params = { tab: tab.value, page: 1, size: 20 }
+function filterTopic(tp) {
+  router.push({ path: '/search', query: { keyword: tp.replace(/^#/, '') } })
+}
+
+async function load(p = page.value) {
+  page.value = p
+  const params = { tab: tab.value, page: page.value, size: pageSize }
   if (tab.value === 'city') params.city = city.value
-  list.value = (await http.get('/api/posts', { params })).list || []
+  const res = await http.get('/api/posts', { params })
+  list.value = res.list || []
+  total.value = res.total || 0
 }
 function switchTab(t) {
   tab.value = t
   if (t === 'city') city.value = currentCity.value
-  load()
+  load(1)
 }
 function onCityChange() {
   setCurrentCity(city.value)
-  load()
+  load(1)
 }
 watch(currentCity, (c) => {
   if (c !== city.value) {
     city.value = c
-    if (tab.value === 'city') load()
+    if (tab.value === 'city') load(1)
   }
 })
 async function onFollow(p) {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent('/community')}`)
   if (p.followed) {
     await http.delete(`/api/follow/${p.userId}`)
-    p.followed = false
+    list.value.forEach((item) => { if (item.userId === p.userId) item.followed = false })
     toast('已取消关注')
   } else {
     await http.post(`/api/follow/${p.userId}`)
-    p.followed = true
+    list.value.forEach((item) => { if (item.userId === p.userId) item.followed = true })
     toast('关注成功')
   }
 }
@@ -184,7 +199,7 @@ async function onPickImages(e) {
   try {
     for (const file of files.slice(0, remain)) {
       if (file.type && !file.type.startsWith('image/')) { toast('仅支持图片文件'); continue }
-      if (file.size > 10 * 1024 * 1024) { toast('单张图片不能超过 10MB'); continue }
+      if (file.size > 5 * 1024 * 1024) { toast('单张图片不能超过 5MB'); continue }
       const fd = new FormData()
       fd.append('file', file)
       const url = await http.post('/api/upload', fd)
@@ -282,5 +297,6 @@ onMounted(load)
 .hb-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; }
 .hb-idx { width: 18px; font-weight: 700; color: var(--color-text-muted); }
 .hb-idx.top { color: var(--color-primary); }
+.pager-bar { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 18px; }
 @media (max-width: 980px) { .comm-3col { grid-template-columns: 1fr; } .left-rail, .right-rail { position: static; } }
 </style>

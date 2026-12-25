@@ -1,5 +1,6 @@
 package com.zhuazhua.module.mall.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.zhuazhua.common.BizException;
 import com.zhuazhua.common.ErrorCode;
 import com.zhuazhua.common.RedisIdWorker;
@@ -12,7 +13,6 @@ import com.zhuazhua.module.mall.mapper.FlashActivityMapper;
 import com.zhuazhua.module.mall.mapper.MallOrderMapper;
 import com.zhuazhua.mq.OrderMessage;
 import com.zhuazhua.mq.OrderProducer;
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -23,10 +23,7 @@ import javax.annotation.Resource;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 @Slf4j
 @Service
@@ -69,7 +66,7 @@ public class FlashService {
         return "flash:order:" + orderNo;
     }
 
-    /** 后台 A08：将活动库存、起止时间预热到 Redis。activityMapper 在 /admin 请求内自动带 shelter_id 隔离。 */
+    /** 后台：将活动库存、起止时间、状态预热到 Redis，并从 DB 回灌历史已购用户集合防止重预热绕过限购。 */
     public void warmup(Long activityId) {
         FlashActivity a = activityMapper.selectById(activityId);
         if (a == null) {
@@ -85,33 +82,44 @@ public class FlashService {
         }
         Duration ttl = Duration.ofMillis(Math.max(end - System.currentTimeMillis(), 0)).plusDays(1);
         redis.opsForValue().set(stockKey(activityId), String.valueOf(a.getStock()), ttl);
+        // 回灌历史有效订单的已购用户集合，防止重预热后旧用户再次抢购造成 Redis 库存泄漏
         redis.delete(usersKey(activityId));
+        List<MallOrder> boughtOrders = orderMapper.selectList(new LambdaQueryWrapper<MallOrder>()
+                .select(MallOrder::getUserId)
+                .eq(MallOrder::getActivityId, activityId)
+                .notIn(MallOrder::getStatus, MallOrder.FAILED, MallOrder.CANCELLED));
+        if (boughtOrders != null && !boughtOrders.isEmpty()) {
+            String[] userIds = boughtOrders.stream()
+                    .map(MallOrder::getUserId)
+                    .filter(Objects::nonNull)
+                    .map(String::valueOf)
+                    .distinct()
+                    .toArray(String[]::new);
+            if (userIds.length > 0) {
+                redis.opsForSet().add(usersKey(activityId), userIds);
+                redis.expire(usersKey(activityId), ttl);
+            }
+        }
         Map<String, String> info = new HashMap<>();
         info.put("start", String.valueOf(start));
         info.put("end", String.valueOf(end));
+        info.put("status", "1");
         redis.opsForHash().putAll(infoKey(activityId), info);
         redis.expire(infoKey(activityId), ttl);
         FlashActivity upd = new FlashActivity();
         upd.setId(activityId);
         upd.setWarmedUp(1);
-        // 预热即上架：未发布的草稿活动在预热时自动发布，避免管理员预热后用户端看不到
+        // 预热即上架：未发布的草稿活动在预热时自动发布
         if (a.getStatus() == null || a.getStatus() == 0) {
             upd.setStatus(1);
         }
         activityMapper.updateById(upd);
     }
 
-    /** C 端抢购：Lua 原子校验+扣减 -> 生成订单号 -> 投递 MQ -> 立即返回。 */
+    /** C 端抢购：直接执行 Lua 原子校验（正常路径 0 次 MySQL 查询）-> 生成订单号 -> 投递 MQ -> 立即返回。 */
     public GrabVO grab(Long activityId, Long userId, GrabForm form) {
         if (form == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "请填写收货信息");
-        }
-        FlashActivity a = activityMapper.selectById(activityId);
-        if (a == null) {
-            throw new BizException(ErrorCode.NOT_FOUND, "活动不存在");
-        }
-        if (a.getStatus() == null || a.getStatus() != 1) {
-            throw new BizException(ErrorCode.CONFLICT, "活动已关闭");
         }
         Long r = redis.execute(SECKILL,
                 Arrays.asList(stockKey(activityId), usersKey(activityId), infoKey(activityId)),
@@ -128,8 +136,19 @@ public class FlashService {
                 return new GrabVO("NOT_STARTED", "活动尚未开始", null);
             case 4:
                 return new GrabVO("ENDED", "活动已结束", null);
-            case 5:
+            case 5: {
+                // 仅在未预热时回源 DB 区分“不存在/已关闭/未预热”，不给正常秒杀路径增加 DB 压力
+                FlashActivity a = activityMapper.selectById(activityId);
+                if (a == null) {
+                    throw new BizException(ErrorCode.NOT_FOUND, "活动不存在");
+                }
+                if (a.getStatus() != null && a.getStatus() == 2) {
+                    throw new BizException(ErrorCode.CONFLICT, "活动已关闭");
+                }
                 return new GrabVO("NOT_WARMED", "活动尚未开放", null);
+            }
+            case 6:
+                throw new BizException(ErrorCode.CONFLICT, "活动已关闭");
             default:
                 throw new BizException(ErrorCode.SERVER_ERROR);
         }
@@ -176,8 +195,17 @@ public class FlashService {
                 (String) m.get("reason"), null, null);
     }
 
+    /** 回滚资格：从已购集合移除用户并归还库存（用于创建失败补偿/取消订单）。 */
     public void rollbackQualification(Long activityId, Long userId) {
         redis.execute(ROLLBACK, List.of(stockKey(activityId), usersKey(activityId)), String.valueOf(userId));
+    }
+
+    /** 仅归还 Redis 多扣的库存，保留已购用户集合（用于重复限购拦截，避免误删合法已购记录）。 */
+    public void rollbackStockOnly(Long activityId) {
+        String key = stockKey(activityId);
+        if (Boolean.TRUE.equals(redis.hasKey(key))) {
+            redis.opsForValue().increment(key);
+        }
     }
 
     public void markFailed(Long orderNo, String reason) {
@@ -192,7 +220,10 @@ public class FlashService {
         redis.delete(markerKey(orderNo));
     }
 
-    private static String statusName(int s) {
+    public static String statusName(Integer s) {
+        if (s == null) {
+            return "FAILED";
+        }
         switch (s) {
             case MallOrder.CREATING:
                 return "CREATING";
@@ -202,6 +233,10 @@ public class FlashService {
                 return "SHIPPED";
             case MallOrder.DONE:
                 return "DONE";
+            case MallOrder.WAIT_PAY:
+                return "WAIT_PAY";
+            case MallOrder.CANCELLED:
+                return "CANCELLED";
             default:
                 return "FAILED";
         }

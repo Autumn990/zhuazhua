@@ -21,9 +21,10 @@
         </el-button>
       </el-form>
 
-      <div class="demo-tips">
+      <div v-if="showDemo" class="demo-tips">
         <div class="demo-title">演示管理员账号（点击自动填入，默认密码 123456）</div>
         <div class="demo-row">
+          <el-button size="small" type="warning" plain @click="fill('platform_admin')">平台超管：platform_admin</el-button>
           <el-button size="small" plain @click="fill('admin1')">上海·阳光站：admin1</el-button>
           <el-button size="small" plain @click="fill('admin2')">上海·暖心站：admin2</el-button>
           <el-button size="small" plain @click="fill('nuanzhua_bj')">北京·暖爪：nuanzhua_bj</el-button>
@@ -47,8 +48,10 @@ import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
 const auth = useAuthStore()
-const form = reactive({ username: 'admin1', password: '' })
+const form = reactive({ username: '', password: '' })
 const loading = ref(false)
+const showDemo = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === 'true'
+if (showDemo) form.username = 'admin1'
 
 function fill(u) { form.username = u; form.password = '123456' }
 
@@ -57,8 +60,8 @@ async function onSubmit() {
   loading.value = true
   try {
     const data = await http.post('/api/auth/login-password', form)
-    if (data.role !== 'SHELTER_ADMIN') {
-      throw new Error('该账号不是救助站管理员，请使用管理员账号登录')
+    if (data.role !== 'SHELTER_ADMIN' && data.role !== 'PLATFORM_ADMIN') {
+      throw new Error('该账号不是管理员，请使用管理员账号登录')
     }
     auth.token = data.token
     auth.user = data
@@ -66,7 +69,7 @@ async function onSubmit() {
     localStorage.setItem('zz_admin_user', JSON.stringify(data))
     await auth.fetchShelter()
     ElMessage.success('登录成功')
-    router.push('/dashboard')
+    router.push(data.role === 'PLATFORM_ADMIN' ? '/platform/certs' : '/dashboard')
   } catch (e) {
     ElMessage.error(e.message || '登录失败')
   } finally {

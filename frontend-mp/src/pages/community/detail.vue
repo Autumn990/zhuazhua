@@ -19,7 +19,8 @@
         <div style="font-size:14px;line-height:1.75;margin:10px 0">{{ post.content }}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <span v-if="post.topic" class="mp-tag orange"># {{ post.topic }}</span>
-          <span class="mp-tag green"># 阳光救助站</span>
+          <span v-if="post.city" class="mp-tag green">📍 {{ post.city }}</span>
+          <span v-if="meId && meId === post.userId" class="report-link" style="color:var(--color-danger)" @click="deletePost">删除</span>
           <span class="report-link" @click="openReport">举报</span>
         </div>
       </div>
@@ -31,17 +32,27 @@
           <div style="flex:1;min-width:0">
             <div class="row-between">
               <strong style="font-size:12px">{{ c.nickname }}</strong>
-              <span class="muted" style="font-size:10px">{{ fmt(c.createTime) }}</span>
+              <span style="display:flex;gap:8px;align-items:center">
+                <span class="muted" style="font-size:10px">{{ fmt(c.createTime) }}</span>
+                <span style="font-size:10px;color:var(--color-primary);cursor:pointer" @click="startReply(c)">回复</span>
+                <span v-if="meId && meId === c.userId" style="font-size:10px;color:var(--color-danger);cursor:pointer" @click="deleteComment(c.id)">删除</span>
+              </span>
             </div>
-            <div class="secondary" style="font-size:13px;margin-top:2px;line-height:1.5">{{ c.content }}</div>
+            <div class="secondary" style="font-size:13px;margin-top:2px;line-height:1.5">
+              <span v-if="c.parentId && c.replyToNickname" style="color:var(--color-primary);font-weight:600">回复 @{{ c.replyToNickname }}：</span>{{ c.content }}
+            </div>
           </div>
         </div>
         <div v-if="!comments.length" class="muted" style="text-align:center;font-size:12px;padding:14px">暂无评论，来写下第一条温暖评论吧</div>
       </div>
     </div>
 
+    <div v-if="replyTo" class="reply-bar">
+      <span>正在回复 <strong>@{{ replyTo.nickname }}</strong></span>
+      <span class="reply-cancel" @click="replyTo = null">取消</span>
+    </div>
     <div class="bottom-bar">
-      <input v-model="text" class="c-input" placeholder="写下你的温暖评论..." @keyup.enter="comment" />
+      <input v-model="text" class="c-input" :placeholder="replyTo ? `回复 @${replyTo.nickname}...` : '写下你的温暖评论...'" @keyup.enter="comment" />
       <span class="b-act" @click="like">{{ post.liked ? '🧡' : '🤍' }} {{ post.likeCount }}</span>
       <button class="mp-btn mp-btn-primary mp-btn-sm" @click="comment">发送</button>
     </div>
@@ -65,12 +76,14 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import http, { getToken, toast } from '@/utils/request'
+import http, { getToken, getUser, toast } from '@/utils/request'
 
 const route = useRoute()
 const router = useRouter()
+const meId = getUser()?.userId || getUser()?.id || null
 const post = ref(null)
 const comments = ref([])
+const replyTo = ref(null)
 const text = ref('')
 const reportOpen = ref(false)
 const reason = ref('')
@@ -95,11 +108,31 @@ async function toggleFollow() {
   if (post.value.followed) { await http.delete(`/api/follow/${post.value.userId}`); post.value.followed = false }
   else { await http.post(`/api/follow/${post.value.userId}`); post.value.followed = true }
 }
+function startReply(c) {
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  replyTo.value = { id: c.id, nickname: c.nickname || '爪友' }
+}
 async function comment() {
   if (!text.value.trim()) return
-  await http.post(`/api/posts/${post.value.id}/comments`, { content: text.value.trim() })
+  await http.post(`/api/posts/${post.value.id}/comments`, {
+    content: text.value.trim(),
+    parentId: replyTo.value ? replyTo.value.id : 0,
+  })
   text.value = ''
+  replyTo.value = null
   toast('评论成功')
+  load()
+}
+async function deletePost() {
+  if (!window.confirm('确认删除这条动态吗？')) return
+  await http.delete(`/api/posts/${post.value.id}`)
+  toast('动态已删除')
+  router.replace('/pages/community/index')
+}
+async function deleteComment(cid) {
+  if (!window.confirm('确认删除这条评论吗？')) return
+  await http.delete(`/api/posts/${post.value.id}/comments/${cid}`)
+  toast('评论已删除')
   load()
 }
 function openReport() {
@@ -132,6 +165,11 @@ onMounted(load)
   position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--color-border-default);
   padding: 8px 12px; display: flex; align-items: center; gap: 10px;
 }
+.reply-bar {
+  position: sticky; bottom: 50px; background: #FFF8F0; border-top: 1px solid #f4cfa9;
+  padding: 6px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 12px;
+}
+.reply-cancel { color: var(--color-text-muted); cursor: pointer; }
 .c-input { flex: 1; height: 34px; border-radius: 999px; border: 1px solid var(--color-border-default); background: var(--color-bg-subtle); padding: 0 12px; outline: none; font-size: 13px; }
 .b-act { font-size: 12px; cursor: pointer; white-space: nowrap; }
 .report-link { margin-left: auto; font-size: 11px; color: var(--color-text-muted); cursor: pointer; text-decoration: underline; }

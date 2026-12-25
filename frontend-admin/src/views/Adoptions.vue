@@ -7,6 +7,7 @@
         <el-radio-button :value="0">待审核</el-radio-button>
         <el-radio-button :value="1">已通过</el-radio-button>
         <el-radio-button :value="2">已驳回</el-radio-button>
+        <el-radio-button :value="3">已取消</el-radio-button>
       </el-radio-group>
     </div>
 

@@ -12,23 +12,31 @@ import javax.annotation.Resource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
-/** 死信消费：多次重试仍失败的订单，回滚 Redis 抢购资格并标记失败。 */
+/** 死信消费：仅在补偿成功（或消息不可解析）时 ACK；补偿期间若发生瞬态故障则 requeue 避免丢补偿。 */
 @Slf4j
 @Component
 public class OrderDlqConsumer {
     @Resource
     private OrderService orderService;
 
-    @RabbitListener(queues = MqConstants.DLQ_QUEUE)
+    @RabbitListener(queues = "${zhuazhua.mq.prefix:}" + MqConstants.DLQ_QUEUE)
     public void onDead(Message message, Channel channel) throws IOException {
         long tag = message.getMessageProperties().getDeliveryTag();
+        OrderMessage om;
         try {
-            OrderMessage om = JSONUtil.toBean(new String(message.getBody(), StandardCharsets.UTF_8), OrderMessage.class);
+            om = JSONUtil.toBean(new String(message.getBody(), StandardCharsets.UTF_8), OrderMessage.class);
+        } catch (Exception e) {
+            log.error("unparsable dead-letter order message, ack and drop for manual inspection", e);
+            channel.basicAck(tag, false);
+            return;
+        }
+        try {
             log.error("dead-letter order, compensating orderNo={}", om.getOrderNo());
             orderService.fail(om, "系统繁忙，订单创建失败，已退回抢购资格");
+            channel.basicAck(tag, false);
         } catch (Exception e) {
-            log.error("dead-letter handling failed", e);
+            log.error("dead-letter compensation failed, requeue orderNo={}", om.getOrderNo(), e);
+            channel.basicNack(tag, false, true);
         }
-        channel.basicAck(tag, false);
     }
 }

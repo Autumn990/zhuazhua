@@ -49,25 +49,25 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import http from '@/utils/request'
 import { formatRemain, useNow } from '@/utils/countdown'
 
 const activities = ref([])
 const cat = ref('全部')
 const now = useNow()
+let refreshTimer = null
+let refreshing = false
 
-const PHASE_ORDER = { NOT_STARTED: 0, ONGOING: 1, SOLD_OUT: 2, ENDED: 3, CLOSED: 4 }
-const PHASE_TEXT = { NOT_STARTED: '待开始', ONGOING: '进行中', SOLD_OUT: '已售罄', ENDED: '已结束', CLOSED: '已关闭' }
+const PHASE_ORDER = { NOT_STARTED: 0, ONGOING: 1, NOT_WARMED: 2, SOLD_OUT: 3, ENDED: 4, CLOSED: 5 }
+const PHASE_TEXT = { NOT_STARTED: '待开始', ONGOING: '进行中', NOT_WARMED: '暂不可抢', SOLD_OUT: '已售罄', ENDED: '已结束', CLOSED: '已关闭' }
 
-/** 以当前时间为准实时计算阶段，倒计时归零后自动切换（待开始 → 进行中 → 已结束）。 */
+/** 服务端阶段决定是否具备抢购资格；客户端时钟只允许将进行中状态终结，不能自行开放活动。 */
 function livePhase(a) {
-  if (a.phase === 'CLOSED' || a.phase === 'DRAFT') return a.phase
-  const s = new Date(a.startTime).getTime()
+  if (a.phase !== 'ONGOING') return a.phase
   const e = new Date(a.endTime).getTime()
-  if (now.value < s) return 'NOT_STARTED'
-  if (a.remainStock <= 0) return 'SOLD_OUT'
-  if (now.value >= e) return 'ENDED'
+  if (Number(a.remainStock) <= 0) return 'SOLD_OUT'
+  if (Number.isFinite(e) && now.value >= e) return 'ENDED'
   return 'ONGOING'
 }
 
@@ -80,7 +80,7 @@ function remainMs(a) {
 }
 const remainText = (a) => formatRemain(remainMs(a)).text || '00:00:00'
 const phaseText = (a) => PHASE_TEXT[livePhase(a)] || a.phase
-const btnText = (a) => ({ ONGOING: '立即抢购', NOT_STARTED: '即将开始', SOLD_OUT: '已售罄', ENDED: '已结束' }[livePhase(a)] || '查看详情')
+const btnText = (a) => ({ ONGOING: '立即抢购', NOT_STARTED: '即将开始', NOT_WARMED: '暂不可抢', SOLD_OUT: '已售罄', ENDED: '已结束' }[livePhase(a)] || '查看详情')
 
 /** 排序：待开始置顶，其次进行中；同阶段内倒计时最快结束的排前面。 */
 const sorted = computed(() => activities.value.slice().sort((x, y) => {
@@ -97,7 +97,18 @@ const waitCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'NO
 const liveCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'ONGOING').length)
 const pct = (a) => (!a.totalStock ? 0 : Math.min(100, Math.round(((a.totalStock - a.remainStock) / a.totalStock) * 100)))
 
-onMounted(async () => { activities.value = (await http.get('/api/mall/activities')) || [] })
+async function refreshActivities() {
+  if (refreshing) return
+  refreshing = true
+  try { activities.value = (await http.get('/api/mall/activities')) || [] } catch { /* retain last known server phase during transient network errors */ }
+  finally { refreshing = false }
+}
+
+onMounted(async () => {
+  activities.value = (await http.get('/api/mall/activities')) || []
+  refreshTimer = setInterval(refreshActivities, 15000)
+})
+onBeforeUnmount(() => clearInterval(refreshTimer))
 </script>
 
 <style scoped>
@@ -133,7 +144,7 @@ onMounted(async () => { activities.value = (await http.get('/api/mall/activities
 .phase-tag { flex-shrink: 0; font-size: 10px; padding: 2px 7px; border-radius: 999px; font-weight: 600; }
 .phase-tag.NOT_STARTED { background: #FFF1E0; color: #B25A14; }
 .phase-tag.ONGOING { background: #E8F3EC; color: #3F6F4C; }
-.phase-tag.SOLD_OUT, .phase-tag.ENDED, .phase-tag.CLOSED { background: #F1F1EF; color: #8A8F89; }
+.phase-tag.NOT_WARMED, .phase-tag.SOLD_OUT, .phase-tag.ENDED, .phase-tag.CLOSED { background: #F1F1EF; color: #8A8F89; }
 .cd-line { display: flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 11px; color: var(--color-text-secondary); }
 .cd-line b { font-weight: 700; letter-spacing: .3px; }
 .cd-line.NOT_STARTED b { color: #B25A14; }

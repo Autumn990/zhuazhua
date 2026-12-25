@@ -79,9 +79,10 @@ const p = ref(null)
 const loading = ref(false)
 const qty = ref(1)
 const user = getUser() || {}
+const isPlainPhone = (v) => /^1[3-9]\d{9}$/.test(String(v || '').trim())
 const form = reactive({
   receiver: user.nickname || '',
-  receiverPhone: user.phone || '',
+  receiverPhone: isPlainPhone(user.phone) ? user.phone : '',
   address: user.city ? `${user.city}` : '',
 })
 
@@ -100,13 +101,13 @@ async function onBuy() {
   if (!form.address.trim()) { toast('请填写收货地址'); return }
   loading.value = true
   try {
-    await http.post(`/api/mall/supplies/${p.value.id}/orders`, {
+    const order = await http.post(`/api/mall/supplies/${p.value.id}/orders`, {
       quantity: qty.value,
       receiver: form.receiver.trim(),
       receiverPhone: form.receiverPhone.trim(),
       address: form.address.trim(),
     })
-    toast('下单成功，等待救助站发货')
+    toast(order?.status === 0 ? '下单成功，请尽快完成支付' : '下单成功，等待救助站发货')
     router.replace('/pages/supply/orders')
   } finally {
     loading.value = false

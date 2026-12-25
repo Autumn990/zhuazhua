@@ -11,3 +11,13 @@ spring:
   rabbitmq:
     username: guest
     password: guest
+
+zhuazhua:
+  sms:
+    mock-code: ${SMS_MOCK_CODE:123456}
+  auth:
+    allow-legacy-default-password: ${ALLOW_LEGACY_DEFAULT_PASSWORD:true}
+  pay:
+    allow-mock-pay: ${ALLOW_MOCK_PAY:true}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:5174,http://localhost:5175}

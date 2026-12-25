@@ -59,9 +59,10 @@
             <el-tag :type="phaseMap[row.phase]?.type || 'info'">{{ phaseMap[row.phase]?.label || row.phase }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="250" fixed="right">
+        <el-table-column label="操作" width="290" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openMonitor(row)">库存监控</el-button>
+            <el-button v-if="row.warmedUp !== 1 && row.status !== 2" link type="primary" @click="openEditActivity(row)">编辑</el-button>
             <el-button link type="primary" :disabled="row.status === 1" @click="onStatus(row, 1)">
               {{ row.status === 1 ? '已发布' : '发布' }}
             </el-button>
@@ -74,18 +75,18 @@
       </el-table>
     </div>
 
-    <el-dialog v-model="dialogOpen" title="创建抢购活动" width="540px">
+    <el-dialog v-model="dialogOpen" :title="form.id ? '编辑抢购活动' : '创建抢购活动'" width="540px">
       <el-form :model="form" label-width="95px">
         <el-form-item label="活动标题" required><el-input v-model="form.title" maxlength="64" placeholder="例如：公益宠物粮限时抢" /></el-form-item>
-        <el-form-item label="商品来源" required>
+        <el-form-item v-if="!form.id" label="商品来源" required>
           <el-radio-group v-model="form.productMode" size="small">
             <el-radio-button value="existing">选择已有商品</el-radio-button>
             <el-radio-button value="new">新建商品</el-radio-button>
           </el-radio-group>
         </el-form-item>
-        <template v-if="form.productMode === 'existing'">
+        <template v-if="form.productMode === 'existing' || form.id">
           <el-form-item label="关联商品" required>
-            <el-select v-model="form.productId" filterable placeholder="请选择本救助站商品" style="width: 100%">
+            <el-select v-model="form.productId" filterable remote :remote-method="searchProducts" placeholder="输入关键词搜索本救助站商品" style="width: 100%">
               <el-option v-for="p in products" :key="p.id" :label="`${p.name}（${p.category || '未分类'} · ¥${p.price}）`" :value="p.id" />
             </el-select>
           </el-form-item>
@@ -114,7 +115,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogOpen = false">取消</el-button>
-        <el-button class="btn-orange" @click="save">创建活动</el-button>
+        <el-button class="btn-orange" @click="save">{{ form.id ? '保存修改' : '创建活动' }}</el-button>
       </template>
     </el-dialog>
 
@@ -148,9 +149,10 @@ const monOpen = ref(false)
 const monData = ref(null)
 const categoryOptions = ref(['宠物粮', '驱虫药', '保暖窝', '猫砂', '零食', '玩具', '清洁护理', '其他'])
 const form = reactive({
-  title: '', productMode: 'existing', productId: null, flashPrice: 0, totalStock: 50, startTime: '', endTime: '',
+  id: null, title: '', productMode: 'existing', productId: null, flashPrice: 0, totalStock: 50, startTime: '', endTime: '',
   newName: '', newCategory: '', newPrice: 0, newStock: 100, newCover: '', newDetail: '',
 })
+let createdNewProductId = null
 
 const ongoingCount = computed(() => list.value.filter((a) => a.phase === 'ONGOING').length)
 const notStartedCount = computed(() => list.value.filter((a) => a.phase === 'NOT_STARTED').length)
@@ -160,6 +162,7 @@ const phaseMap = {
   DRAFT: { label: '未发布', type: 'info' },
   ONGOING: { label: '进行中', type: 'success' },
   NOT_STARTED: { label: '待开始', type: 'warning' },
+  NOT_WARMED: { label: '待预热', type: 'warning' },
   ENDED: { label: '已结束', type: 'info' },
   SOLD_OUT: { label: '已售罄', type: 'danger' },
   CLOSED: { label: '已关闭', type: 'info' },
@@ -176,12 +179,31 @@ async function load() {
   }
 }
 
-async function openCreate() {
-  const res = await http.get('/admin/products', { params: { page: 1, size: 100 } })
+async function searchProducts(keyword = '') {
+  const res = await http.get('/admin/products', { params: { page: 1, size: 50, keyword: keyword || undefined } })
   products.value = res.list || []
+}
+
+async function openCreate() {
+  createdNewProductId = null
+  await searchProducts()
   Object.assign(form, {
-    title: '', productMode: 'existing', productId: products.value[0]?.id || null, flashPrice: 0, totalStock: 50, startTime: '', endTime: '',
+    id: null, title: '', productMode: 'existing', productId: products.value[0]?.id || null, flashPrice: 0, totalStock: 50, startTime: '', endTime: '',
     newName: '', newCategory: '', newPrice: 0, newStock: 100, newCover: '', newDetail: '',
+  })
+  dialogOpen.value = true
+}
+
+async function openEditActivity(row) {
+  createdNewProductId = null
+  await searchProducts()
+  if (row.productId && !products.value.some((p) => p.id === row.productId)) {
+    products.value.unshift({ id: row.productId, name: row.productName, category: row.category, price: row.originalPrice })
+  }
+  Object.assign(form, {
+    id: row.id, title: row.title, productMode: 'existing', productId: row.productId,
+    flashPrice: row.flashPrice ?? 0, totalStock: row.totalStock ?? 1,
+    startTime: row.startTime, endTime: row.endTime,
   })
   dialogOpen.value = true
 }
@@ -193,30 +215,41 @@ async function save() {
   if (!form.totalStock || form.totalStock < 1) return ElMessage.warning('总库存必须大于 0')
 
   let productId = form.productId
-  if (form.productMode === 'new') {
-    const name = (form.newName || '').trim()
-    const category = (form.newCategory || '').trim()
-    if (!name) return ElMessage.warning('请填写商品名称')
-    if (name.length > 64) return ElMessage.warning('商品名称最多 64 个字')
-    if (!category) return ElMessage.warning('请选择商品分类')
-    if (category.length > 16) return ElMessage.warning('商品分类最多 16 个字')
-    if (!categoryOptions.value.includes(category)) categoryOptions.value.push(category)
-    // 先发布商品（同步进入宠物用品商城），再用它创建抢购活动
-    const created = await http.post('/admin/products', {
-      name, category, price: form.newPrice, stock: form.newStock,
-      cover: form.newCover, detail: form.newDetail, status: 1,
-    })
-    productId = created.id
-    form.productId = productId
+  if (!form.id && form.productMode === 'new') {
+    if (createdNewProductId) {
+      productId = createdNewProductId
+    } else {
+      const name = (form.newName || '').trim()
+      const category = (form.newCategory || '').trim()
+      if (!name) return ElMessage.warning('请填写商品名称')
+      if (name.length > 64) return ElMessage.warning('商品名称最多 64 个字')
+      if (!category) return ElMessage.warning('请选择商品分类')
+      if (category.length > 16) return ElMessage.warning('商品分类最多 16 个字')
+      if (!categoryOptions.value.includes(category)) categoryOptions.value.push(category)
+      const created = await http.post('/admin/products', {
+        name, category, price: form.newPrice, stock: form.newStock,
+        cover: form.newCover, detail: form.newDetail, status: 1,
+      })
+      productId = created.id
+      createdNewProductId = productId
+      form.productId = productId
+    }
   } else if (!productId) {
     return ElMessage.warning('请选择关联商品')
   }
 
-  await http.post('/admin/activities', {
+  const payload = {
     title, productId, flashPrice: form.flashPrice, totalStock: form.totalStock,
     startTime: form.startTime, endTime: form.endTime,
-  })
-  ElMessage.success(form.productMode === 'new' ? '商品已发布，抢购活动已创建' : '活动已创建')
+  }
+  if (form.id) {
+    await http.put(`/admin/activities/${form.id}`, payload)
+    ElMessage.success('活动已更新')
+  } else {
+    await http.post('/admin/activities', payload)
+    ElMessage.success(form.productMode === 'new' ? '商品已发布，抢购活动已创建' : '活动已创建')
+  }
+  createdNewProductId = null
   dialogOpen.value = false
   load()
 }

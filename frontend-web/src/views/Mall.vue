@@ -13,7 +13,7 @@
     </div>
 
     <div class="cat-bar">
-      <button v-for="c in ['全部物资', '宠物粮', '驱虫药', '保暖窝']" :key="c" class="cat-pill" :class="{ active: cat === c }" @click="cat = c">
+      <button v-for="c in catOptions" :key="c" class="cat-pill" :class="{ active: cat === c }" @click="cat = c">
         {{ c }}
       </button>
     </div>
@@ -59,17 +59,15 @@ const activities = ref([])
 const cat = ref('全部物资')
 const now = useNow()
 
-const PHASE_ORDER = { NOT_STARTED: 0, ONGOING: 1, SOLD_OUT: 2, ENDED: 3, CLOSED: 4 }
-const PHASE_TEXT = { NOT_STARTED: '待开始', ONGOING: '进行中', SOLD_OUT: '已售罄', ENDED: '已结束', CLOSED: '已关闭' }
+const PHASE_ORDER = { NOT_STARTED: 0, ONGOING: 1, NOT_WARMED: 2, SOLD_OUT: 3, ENDED: 4, CLOSED: 5 }
+const PHASE_TEXT = { NOT_STARTED: '待开始', ONGOING: '进行中', NOT_WARMED: '暂不可抢', SOLD_OUT: '已售罄', ENDED: '已结束', CLOSED: '已关闭' }
 
-/** 以当前时间为准实时计算阶段，倒计时归零后自动切换（待开始 → 进行中 → 已结束）。 */
+/** 仅允许服务端已开放(ONGOING)的活动随客户端时钟终结，绝不将 NOT_WARMED/DRAFT/CLOSED 改算为进行中。 */
 function livePhase(a) {
-  if (a.phase === 'CLOSED' || a.phase === 'DRAFT') return a.phase
-  const s = new Date(a.startTime).getTime()
+  if (a.phase !== 'ONGOING') return a.phase
   const e = new Date(a.endTime).getTime()
-  if (now.value < s) return 'NOT_STARTED'
-  if (a.remainStock <= 0) return 'SOLD_OUT'
-  if (now.value >= e) return 'ENDED'
+  if (Number(a.remainStock) <= 0) return 'SOLD_OUT'
+  if (Number.isFinite(e) && now.value >= e) return 'ENDED'
   return 'ONGOING'
 }
 
@@ -82,7 +80,14 @@ function remainMs(a) {
 }
 const remainText = (a) => formatRemain(remainMs(a)).text || '00:00:00'
 const phaseText = (a) => PHASE_TEXT[livePhase(a)] || a.phase
-const btnText = (a) => ({ ONGOING: '立即抢购', NOT_STARTED: '即将开始', SOLD_OUT: '已售罄', ENDED: '已结束' }[livePhase(a)] || '查看详情')
+const btnText = (a) => ({ ONGOING: '立即抢购', NOT_STARTED: '即将开始', NOT_WARMED: '暂不可抢', SOLD_OUT: '已售罄', ENDED: '已结束' }[livePhase(a)] || '查看详情')
+
+/** 动态聚合分类选项 */
+const catOptions = computed(() => {
+  const set = new Set(['宠物粮', '驱虫药', '保暖窝'])
+  activities.value.forEach((a) => { if (a.category) set.add(a.category) })
+  return ['全部物资', ...set]
+})
 
 /** 排序：待开始置顶，其次进行中；同阶段内倒计时最快结束的排前面。 */
 const sorted = computed(() => activities.value.slice().sort((x, y) => {
@@ -94,7 +99,7 @@ const sorted = computed(() => activities.value.slice().sort((x, y) => {
   if (px === 'ENDED') return new Date(y.endTime) - new Date(x.endTime)
   return 0
 }))
-const filtered = computed(() => cat.value === '全部物资' ? sorted.value : sorted.value.filter((a) => (a.title + a.productName).includes(cat.value.slice(0, 2))))
+const filtered = computed(() => cat.value === '全部物资' ? sorted.value : sorted.value.filter((a) => (a.category ? a.category === cat.value : (a.title + a.productName).includes(cat.value.slice(0, 2)))))
 const waitCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'NOT_STARTED').length)
 const liveCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'ONGOING').length)
 const pct = (a) => (!a.totalStock ? 0 : Math.min(100, Math.round(((a.totalStock - a.remainStock) / a.totalStock) * 100)))

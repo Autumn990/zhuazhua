@@ -40,20 +40,20 @@ public class MallController {
     }
 
     @Anonymous
-    @Operation(summary = "抢购活动列表（M08），可选 city 仅返回该城市活动（进行中优先）")
+    @Operation(summary = "抢购活动列表，可选 city 仅返回该城市活动（进行中优先）")
     @GetMapping("/mall/activities")
     public Result<List<ActivityVO>> activities(@RequestParam(required = false) String city) {
         return Result.ok(mallService.activities(true, city));
     }
 
     @Anonymous
-    @Operation(summary = "抢购活动详情（M09）")
+    @Operation(summary = "抢购活动详情")
     @GetMapping("/mall/activities/{id}")
     public Result<ActivityVO> activity(@PathVariable Long id) {
         return Result.ok(mallService.activity(id, true));
     }
 
-    @Operation(summary = "我的公益订单（M11），status: 1待发货 2已发货 3已完成")
+    @Operation(summary = "我的公益订单，status: 1待发货 2已发货 3已完成 5待支付 6已取消")
     @GetMapping("/orders/mine")
     public Result<PageResult<OrderVO>> mine(@RequestParam(required = false) Integer status,
                                             @RequestParam(defaultValue = "1") int page,
@@ -65,6 +65,20 @@ public class MallController {
     @GetMapping("/orders/{orderNo}")
     public Result<OrderVO> orderDetail(@PathVariable Long orderNo) {
         return Result.ok(mallService.myOrderDetail(UserHolder.userId(), orderNo));
+    }
+
+    @Operation(summary = "支付待支付公益订单（需开启支付开关/接入真实回调）")
+    @PostMapping("/orders/{orderNo}/pay")
+    public Result<Void> pay(@PathVariable Long orderNo) {
+        mallService.payOrder(UserHolder.userId(), orderNo);
+        return Result.ok();
+    }
+
+    @Operation(summary = "取消待支付/待发货公益订单并回补库存")
+    @PostMapping("/orders/{orderNo}/cancel")
+    public Result<Void> cancel(@PathVariable Long orderNo) {
+        mallService.cancelOrder(UserHolder.userId(), orderNo);
+        return Result.ok();
     }
 
     @Operation(summary = "确认收货")

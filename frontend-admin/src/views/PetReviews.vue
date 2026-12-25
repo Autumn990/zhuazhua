@@ -12,7 +12,7 @@
     </div>
 
     <div class="review-tip">
-      用户发布的宠物领养需在此审核通过后才会正式发布到用户端。通过时请选择归属救助站，后续领养申请由该救助站处理。
+      用户提交时已选择负责救助站。本列表与待审核数量仅显示当前登录救助站的数据。
     </div>
 
     <div class="filter-bar">
@@ -111,13 +111,9 @@
       </template>
     </el-dialog>
 
-    <!-- 通过：选择归属救助站 -->
+    <!-- 通过：申请所属站点由服务端强制校验 -->
     <el-dialog v-model="approveOpen" title="审核通过并发布" width="460px">
-      <div class="dlg-tip">通过后将生成正式宠物档案并在用户端展示，请选择归属救助站：</div>
-      <el-select v-model="approveForm.shelterId" placeholder="请选择归属救助站" style="width: 100%" filterable>
-        <el-option v-for="s in shelters" :key="s.id" :label="`${s.name}（${s.address || '地址未填'}）`" :value="s.id" />
-      </el-select>
-      <div v-if="approveTarget?.suggestedShelterId" class="dlg-hint">已按发布人城市「{{ approveTarget.city }}」推荐：{{ approveTarget.suggestedShelterName }}</div>
+      <div class="dlg-tip">通过后将生成正式宠物档案并在用户端展示，申请归属「{{ approveTarget?.shelterName || '当前救助站' }}」。</div>
       <template #footer>
         <el-button @click="approveOpen = false">取消</el-button>
         <el-button type="success" :loading="submitting" @click="doApprove">确认通过</el-button>
@@ -145,7 +141,6 @@ const loading = ref(false)
 const list = ref([])
 const total = ref(0)
 const pendingCount = ref(0)
-const shelters = ref([])
 const query = reactive({ status: 0, keyword: '', species: '', page: 1, size: 10 })
 
 const stMap = {
@@ -199,7 +194,7 @@ async function openDetail(row) {
 
 function openApprove(row) {
   approveTarget.value = row
-  approveForm.shelterId = row.suggestedShelterId || shelters.value[0]?.id || null
+  approveForm.shelterId = row.shelterId
   detailOpen.value = false
   approveOpen.value = true
 }
@@ -212,10 +207,8 @@ function openReject(row) {
 }
 
 async function doApprove() {
-  if (!approveForm.shelterId) return ElMessage.warning('请选择归属救助站')
-  const shelter = shelters.value.find((s) => s.id === approveForm.shelterId)
   await ElMessageBox.confirm(
-    `确认通过「${approveTarget.value.name}」的送养申请？通过后将发布到用户端，并归属「${shelter?.name || '所选救助站'}」。`,
+    `确认通过「${approveTarget.value.name}」的送养申请？通过后将发布到用户端。`,
     '审核确认',
   )
   submitting.value = true
@@ -246,9 +239,6 @@ async function doReject() {
 onMounted(async () => {
   load(1)
   refreshPending()
-  try {
-    shelters.value = await http.get('/api/shelters') || []
-  } catch { /* ignore */ }
 })
 </script>
 

@@ -81,8 +81,8 @@ public class CommunityController {
 
     @Operation(summary = "举报动态")
     @PostMapping("/posts/{id}/report")
-    public Result<Void> report(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        service.report(UserHolder.userId(), id, body.get("reason"));
+    public Result<Void> report(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
+        service.report(UserHolder.userId(), id, body == null ? null : body.get("reason"));
         return Result.ok();
     }
 
@@ -123,7 +123,7 @@ public class CommunityController {
     }
 
     @Anonymous
-    @Operation(summary = "用户主页（M15）")
+    @Operation(summary = "用户主页")
     @GetMapping("/users/{uid}/home")
     public Result<UserBriefVO> home(@PathVariable Long uid) {
         return Result.ok(service.home(uid, UserHolder.userId()));

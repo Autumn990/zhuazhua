@@ -68,7 +68,7 @@ import { onMounted, ref, watch } from 'vue'
 import http from '@/api/http'
 import { currentCity } from '@/utils/city'
 
-const cats = ['全部', '宠物粮', '驱虫药', '保暖窝', '其他']
+const cats = ref(['全部', '宠物粮', '驱虫药', '保暖窝', '其他'])
 const cat = ref('全部')
 const keyword = ref('')
 const list = ref([])
@@ -92,7 +92,8 @@ async function fetchPage(p, withCity) {
 async function load(p = 1) {
   loading.value = true
   try {
-    let res = await fetchPage(p, true)
+    const useCity = p === 1 ? true : !cityFallback.value
+    let res = await fetchPage(p, useCity)
     if (p === 1) {
       // 当前城市无在售商品时回退展示全部城市
       if (!res.total && currentCity.value) {
@@ -112,7 +113,15 @@ async function load(p = 1) {
 }
 
 watch(currentCity, () => load(1))
-onMounted(() => load(1))
+onMounted(async () => {
+  try {
+    const dynamicCats = await http.get('/api/mall/supplies/categories')
+    if (Array.isArray(dynamicCats) && dynamicCats.length) {
+      cats.value = ['全部', ...dynamicCats]
+    }
+  } catch { /* ignore */ }
+  load(1)
+})
 </script>
 
 <style scoped>

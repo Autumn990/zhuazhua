@@ -15,11 +15,13 @@ node_modules/
 # ---- 本地环境与密钥 ----
 .env
 .env.*
+!.env.example
 application-local.yaml
 application-local.yml
 
 # ---- 运行时数据 ----
 uploads/
+private-uploads/
 logs/
 *.log
 *.pid

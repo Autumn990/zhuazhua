@@ -26,7 +26,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 @SpringBootTest
 @AutoConfigureMockMvc
-@org.springframework.test.context.TestPropertySource(properties = "zhuazhua.sms.cooldown-seconds=0")
+@org.springframework.test.context.TestPropertySource(properties = {"zhuazhua.sms.cooldown-seconds=0", "zhuazhua.sms.mock-code=123456", "zhuazhua.auth.allow-legacy-default-password=true", "spring.rabbitmq.listener.simple.auto-startup=false"})
 class BusinessApiTests {
     @Autowired MockMvc mvc;
     @Autowired PetMapper petMapper;

@@ -1,12 +1,14 @@
 <template>
   <div class="page-card">
     <div class="page-head">
-      <div class="page-title">订单管理（A09）</div>
+      <div class="page-title">订单管理</div>
       <el-radio-group v-model="query.status" size="small" @change="load(1)">
         <el-radio-button value="all">全部</el-radio-button>
+        <el-radio-button :value="5">待支付</el-radio-button>
         <el-radio-button :value="1">待发货</el-radio-button>
         <el-radio-button :value="2">已发货</el-radio-button>
         <el-radio-button :value="3">已完成</el-radio-button>
+        <el-radio-button :value="6">已取消</el-radio-button>
       </el-radio-group>
     </div>
 
@@ -19,9 +21,13 @@
       <el-table-column prop="orderNo" label="订单号" width="200" />
       <el-table-column prop="productName" label="公益商品" min-width="150" />
       <el-table-column prop="buyerNickname" label="下单用户" width="120" />
-      <el-table-column label="收货信息" min-width="200">
+      <el-table-column label="收货信息" min-width="220">
         <template #default="{ row }">
-          {{ row.order?.receiver || '-' }} {{ row.order?.receiverPhone || '' }}
+          <span>{{ row.order?.receiver || '-' }} {{ revealedPhones[row.order?.id] || row.order?.receiverPhone || '' }}</span>
+          <el-button
+            v-if="row.order?.id && !revealedPhones[row.order.id] && (row.statusName === 'PENDING_SHIP' || row.statusName === 'SHIPPED')"
+            link type="primary" size="small" style="margin-left:6px" @click="revealContact(row.order.id)"
+          >查看</el-button>
           <div style="font-size:12px;color:var(--color-text-muted)">{{ row.order?.address || '' }}</div>
         </template>
       </el-table-column>
@@ -82,13 +88,21 @@ const query = reactive({ status: 'all', keyword: '', page: 1, size: 10 })
 const shipOpen = ref(false)
 const currentId = ref(null)
 const shipForm = reactive({ company: '顺丰速运', logisticsNo: '' })
+const revealedPhones = reactive({})
 
 const stMap = {
   CREATING: { label: '异步生成中', type: 'warning' },
+  WAIT_PAY: { label: '待支付', type: 'warning' },
   PENDING_SHIP: { label: '待发货', type: 'warning' },
   SHIPPED: { label: '已发货', type: 'primary' },
   DONE: { label: '已完成', type: 'success' },
+  CANCELLED: { label: '已取消', type: 'info' },
   FAILED: { label: '创建失败', type: 'danger' },
+}
+
+async function revealContact(id) {
+  const res = await http.get(`/admin/orders/${id}/contact`)
+  revealedPhones[id] = res.receiverPhone || ''
 }
 
 async function load(p = query.page) {

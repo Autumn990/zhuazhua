@@ -16,7 +16,7 @@
           <span class="muted" style="font-size:11px">ID: {{ pet.id }}</span>
         </div>
 
-        <div class="sub-strip">🐾 {{ pet.breed || pet.species }} · {{ pet.ageMonth }}个月 · {{ pet.gender === 1 ? '公' : '母' }} · {{ pet.size }}体型</div>
+        <div class="sub-strip">🐾 {{ pet.breed || pet.species }} · {{ pet.ageMonth }}个月 · {{ pet.gender === 1 ? '公' : pet.gender === 2 ? '母' : '未知' }} · {{ pet.size }}体型</div>
         <div v-if="pet.source === 1" class="muted" style="font-size:11px;margin-top:6px">💛 由 {{ pet.publisherName || '爱心用户' }} 发布送养</div>
 
         <div class="attr-row">
@@ -45,7 +45,7 @@
         <div style="display:flex;align-items:center;gap:10px">
           <span class="sh-ic">🏠</span>
           <div>
-            <div style="font-weight:700;font-size:14px">阳光流浪动物救助站 <span class="cert-pill">已认证</span></div>
+            <div style="font-weight:700;font-size:14px">{{ pet.shelterName || '公益救助站' }} <span v-if="pet.shelterCertStatus === 2" class="cert-pill">已认证</span></div>
             <div class="muted" style="font-size:11px">点击查看完整领养须知与流程</div>
           </div>
         </div>
@@ -78,6 +78,7 @@ const faved = ref(false)
 
 onMounted(async () => {
   pet.value = await http.get(`/api/pets/${route.query.id}`)
+  faved.value = !!pet.value?.favorited
 })
 
 async function toggleFav() {

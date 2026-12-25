@@ -25,24 +25,51 @@
         <button class="btn btn-sm" :class="post.liked ? 'btn-primary' : 'btn-soft'" @click="onLike">
           {{ post.liked ? '❤️ 已赞' : '🤍 点赞' }} {{ post.likeCount }}
         </button>
-        <button class="btn btn-outline btn-sm" @click="reportOpen = true">举报</button>
+        <div style="display:flex;gap:8px">
+          <button v-if="userStore.user?.userId === post.userId" class="btn btn-outline btn-sm" style="color:var(--color-danger)" @click="onDeletePost">删除动态</button>
+          <button class="btn btn-outline btn-sm" @click="reportOpen = true">举报</button>
+        </div>
       </div>
     </div>
     <div v-else class="card detail-card" style="text-align:center;color:var(--color-text-muted)">动态不存在或已被删除</div>
 
     <div v-if="post" class="card comment-card">
-      <h3 style="margin-top:0">评论（{{ comments.length }}）</h3>
+      <h3 style="margin-top:0">评论（{{ commentTotal }}）</h3>
+      <div v-if="replyTo" class="reply-banner">
+        <span>正在回复 <strong>@{{ replyTo.nickname || '爪友' }}</strong></span>
+        <button type="button" class="btn btn-outline btn-sm" style="padding:1px 8px;font-size:11px" @click="replyTo = null">取消</button>
+      </div>
       <div style="display:flex;gap:10px;margin-bottom:18px">
-        <input v-model="text" class="input" placeholder="说点温暖的话..." @keyup.enter="onComment" />
+        <input v-model="text" class="input" :placeholder="replyTo ? `回复 @${replyTo.nickname || '爪友'}...` : '说点温暖的话...'" @keyup.enter="onComment" />
         <button class="btn btn-primary btn-sm" style="flex-shrink:0" @click="onComment">发送</button>
       </div>
       <div v-if="comments.length">
         <div v-for="c in comments" :key="c.id" class="c-item">
           <div class="c-top">
             <strong>{{ c.nickname || '爪友' }}</strong>
-            <span class="muted" style="font-size:12px">{{ fmt(c.createTime) }}</span>
+            <div style="display:flex;align-items:center;gap:10px">
+              <span class="muted" style="font-size:12px">{{ fmt(c.createTime) }}</span>
+              <button
+                class="btn btn-outline btn-sm"
+                style="padding:1px 8px;font-size:11px"
+                @click="startReply(c)"
+              >回复</button>
+              <button
+                v-if="userStore.user?.userId === c.userId"
+                class="btn btn-outline btn-sm"
+                style="padding:1px 8px;font-size:11px;color:var(--color-danger)"
+                @click="onDeleteComment(c.id)"
+              >删除</button>
+            </div>
           </div>
-          <div class="secondary" style="margin-top:4px">{{ c.content }}</div>
+          <div class="secondary" style="margin-top:4px">
+            <span v-if="c.parentId && c.replyToNickname" class="reply-tag">回复 @{{ c.replyToNickname }}：</span>{{ c.content }}
+          </div>
+        </div>
+        <div v-if="commentPages > 1" class="pager-bar">
+          <button class="btn btn-outline btn-sm" :disabled="commentPage <= 1" @click="loadComments(commentPage - 1)">上一页</button>
+          <span class="muted" style="font-size:13px">{{ commentPage }} / {{ commentPages }}</span>
+          <button class="btn btn-outline btn-sm" :disabled="commentPage >= commentPages" @click="loadComments(commentPage + 1)">下一页</button>
         </div>
       </div>
       <div v-else class="muted" style="text-align:center;padding:18px">暂无评论，来抢沙发吧</div>
@@ -62,7 +89,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { toast } from '@/api/http'
 import { useUserStore } from '@/stores/user'
@@ -72,20 +99,39 @@ const router = useRouter()
 const userStore = useUserStore()
 const post = ref(null)
 const comments = ref([])
+const commentPage = ref(1)
+const commentSize = 20
+const commentTotal = ref(0)
+const commentPages = computed(() => Math.max(1, Math.ceil(commentTotal.value / commentSize)))
+const replyTo = ref(null)
 const text = ref('')
 const reportOpen = ref(false)
 const reason = ref('')
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
 
+async function loadComments(p = commentPage.value) {
+  commentPage.value = p
+  const res = await http.get(`/api/posts/${route.params.id}/comments`, {
+    params: { page: commentPage.value, size: commentSize },
+  })
+  comments.value = res.list || []
+  commentTotal.value = res.total || 0
+}
+
 async function load() {
   try {
     post.value = await http.get(`/api/posts/${route.params.id}`)
-    const res = await http.get(`/api/posts/${route.params.id}/comments`)
-    comments.value = res.list || []
+    await loadComments(1)
   } catch {
     post.value = null
     comments.value = []
+    commentTotal.value = 0
   }
+}
+
+function startReply(c) {
+  if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
+  replyTo.value = { id: c.id, nickname: c.nickname || '爪友' }
 }
 
 async function onLike() {
@@ -109,9 +155,27 @@ async function toggleFollow() {
 async function onComment() {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
   if (!text.value.trim()) return toast('请输入评论')
-  await http.post(`/api/posts/${post.value.id}/comments`, { content: text.value.trim() })
+  await http.post(`/api/posts/${post.value.id}/comments`, {
+    content: text.value.trim(),
+    parentId: replyTo.value ? replyTo.value.id : 0,
+  })
   text.value = ''
+  replyTo.value = null
   toast('评论成功')
+  loadComments(1)
+}
+
+async function onDeletePost() {
+  if (!window.confirm('确认删除这条动态吗？')) return
+  await http.delete(`/api/posts/${post.value.id}`)
+  toast('动态已删除')
+  router.replace('/community')
+}
+
+async function onDeleteComment(cid) {
+  if (!window.confirm('确认删除这条评论吗？')) return
+  await http.delete(`/api/posts/${post.value.id}/comments/${cid}`)
+  toast('评论已删除')
   load()
 }
 
@@ -145,4 +209,7 @@ onMounted(load)
 .p-bar { display: flex; justify-content: space-between; border-top: 1px solid var(--color-border-default); padding-top: 14px; }
 .c-item { padding: 12px 0; border-bottom: 1px solid var(--color-border-default); }
 .c-top { display: flex; justify-content: space-between; font-size: 13px; }
+.reply-banner { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; margin-bottom: 10px; border-radius: 8px; background: var(--color-bg-subtle); font-size: 12px; color: var(--color-text-secondary); }
+.reply-tag { color: var(--color-primary); font-weight: 600; margin-right: 4px; }
+.pager-bar { display: flex; align-items: center; justify-content: center; gap: 12px; margin-top: 16px; }
 </style>

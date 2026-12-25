@@ -49,7 +49,7 @@
         {{ loading ? '提交中...' : mode === 'login' ? '立即登录' : '注册并登录' }}
       </button>
 
-      <div class="demo-box">
+      <div v-if="showDemo" class="demo-box">
         <span>演示账号：<code>xiaonuan</code></span>
         <span>密码：<code>123456</code></span>
       </div>
@@ -68,8 +68,9 @@ const router = useRouter()
 const mode = ref('login')
 const loading = ref(false)
 const captchaImg = ref('')
+const showDemo = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === 'true'
 const form = reactive({
-  username: 'xiaonuan',
+  username: showDemo ? 'xiaonuan' : '',
   password: '',
   confirmPassword: '',
   nickname: '',

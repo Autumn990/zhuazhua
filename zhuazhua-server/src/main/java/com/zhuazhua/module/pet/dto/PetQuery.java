@@ -13,6 +13,7 @@ public class PetQuery {
     private Integer neutered;
     private Integer vaccinated;
     private String keyword;
+    private String city;
     private int page = 1;
     private int pageSize = 12;
 }

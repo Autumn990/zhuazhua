@@ -4,18 +4,20 @@
       <div class="page-title">宠物用品订单</div>
       <el-radio-group v-model="query.status" size="small" @change="load(1)">
         <el-radio-button value="all">全部</el-radio-button>
+        <el-radio-button :value="0">待支付</el-radio-button>
         <el-radio-button :value="1">待发货</el-radio-button>
         <el-radio-button :value="2">已发货</el-radio-button>
         <el-radio-button :value="3">已完成</el-radio-button>
+        <el-radio-button :value="4">已取消</el-radio-button>
       </el-radio-group>
     </div>
 
     <div class="filter-bar">
-      <el-input v-model="query.keyword" placeholder="搜索订单号/商品/收货人" clearable style="width: 260px" @keyup.enter="load(1)" />
-      <el-button type="primary" @click="load(1)">刷新</el-button>
+      <el-input v-model="query.keyword" placeholder="搜索订单号/收货人/手机号" clearable style="width: 260px" @keyup.enter="load(1)" />
+      <el-button type="primary" @click="load(1)">查询</el-button>
     </div>
 
-    <el-table :data="filtered" v-loading="loading" empty-text="暂无用品订单">
+    <el-table :data="list" v-loading="loading" empty-text="暂无用品订单">
       <el-table-column prop="orderNo" label="订单号" width="200" />
       <el-table-column label="用品" min-width="170">
         <template #default="{ row }">
@@ -32,9 +34,13 @@
       <el-table-column label="实付金额" width="110">
         <template #default="{ row }"><span class="num" style="font-weight:700;color:var(--color-primary)">¥{{ Number(row.amount || 0).toFixed(2) }}</span></template>
       </el-table-column>
-      <el-table-column label="收货信息" min-width="200">
+      <el-table-column label="收货信息" min-width="220">
         <template #default="{ row }">
-          {{ row.receiver || '-' }} {{ row.receiverPhone || '' }}
+          <span>{{ row.receiver || '-' }} {{ revealedPhones[row.id] || row.receiverPhone || '' }}</span>
+          <el-button
+            v-if="!revealedPhones[row.id] && (row.status === 1 || row.status === 2)"
+            link type="primary" size="small" style="margin-left:6px" @click="revealContact(row.id)"
+          >查看</el-button>
           <div style="font-size:12px;color:var(--color-text-muted)">{{ row.address || '' }}</div>
         </template>
       </el-table-column>
@@ -46,7 +52,7 @@
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
-          <el-tag :type="row.status === 1 ? 'warning' : row.status === 2 ? 'primary' : 'success'">{{ row.statusName }}</el-tag>
+          <el-tag :type="row.status === 0 || row.status === 1 ? 'warning' : row.status === 2 ? 'primary' : row.status === 4 ? 'info' : 'success'">{{ row.statusName }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="下单时间" width="150">
@@ -87,7 +93,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 
@@ -98,21 +104,25 @@ const query = reactive({ status: 'all', keyword: '', page: 1, size: 10 })
 const shipOpen = ref(false)
 const currentId = ref(null)
 const shipForm = reactive({ company: '顺丰速运', logisticsNo: '' })
+const revealedPhones = reactive({})
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 
-/** 后端列表按状态筛选，关键词在前端对当前页做即时过滤（订单号/商品/收货人）。 */
-const filtered = computed(() => {
-  const k = query.keyword.trim()
-  if (!k) return list.value
-  return list.value.filter((o) => `${o.orderNo}${o.productName || ''}${o.receiver || ''}${o.receiverPhone || ''}`.includes(k))
-})
+async function revealContact(id) {
+  const res = await http.get(`/admin/supply-orders/${id}/contact`)
+  revealedPhones[id] = res.receiverPhone || ''
+}
 
 async function load(p = query.page) {
   query.page = p
   loading.value = true
   try {
     const res = await http.get('/admin/supply-orders', {
-      params: { status: query.status === 'all' ? undefined : query.status, page: query.page, size: query.size },
+      params: {
+        status: query.status === 'all' ? undefined : query.status,
+        keyword: query.keyword.trim() || undefined,
+        page: query.page,
+        size: query.size,
+      },
     })
     list.value = res.list || []
     total.value = res.total || 0

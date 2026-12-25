@@ -1,7 +1,7 @@
 <template>
   <div class="page-card">
     <div class="page-head">
-      <div class="page-title">用户管理（A11） <el-tag type="info" effect="plain">仅展示与本站有申请/订单往来的用户</el-tag></div>
+      <div class="page-title">用户管理 <el-tag type="info" effect="plain">仅展示与本站有申请/送养/订单往来的用户</el-tag></div>
     </div>
 
     <div class="filter-bar">

@@ -2,7 +2,7 @@ CREATE DATABASE IF NOT EXISTS zhuazhua DEFAULT CHARACTER SET utf8mb4 COLLATE utf
 USE zhuazhua;
 SET NAMES utf8mb4;
 
-DROP TABLE IF EXISTS post_report, post_comment, post_like, post, follow, daily_stat, mq_consume_log,
+DROP TABLE IF EXISTS audit_log, post_report, post_comment, post_like, post, follow, daily_stat, mq_consume_log,
   mall_order, supply_order, flash_activity, mall_product, application_timeline, adoption_application, adoption_notice,
   pet_favorite, pet_submission, pet, message, sign_in, `user`, shelter;
 
@@ -232,3 +232,18 @@ CREATE TABLE pet_favorite (
   UNIQUE KEY uk_user_pet (user_id, pet_id),
   KEY idx_user (user_id)
 ) COMMENT '宠物收藏';
+
+CREATE TABLE IF NOT EXISTS audit_log (
+    id BIGINT PRIMARY KEY AUTO_INCREMENT,
+    trace_id VARCHAR(64) DEFAULT NULL,
+    operator_id BIGINT DEFAULT NULL,
+    role VARCHAR(32) DEFAULT NULL,
+    shelter_id BIGINT DEFAULT NULL,
+    action VARCHAR(64) NOT NULL,
+    target VARCHAR(128) DEFAULT NULL,
+    detail VARCHAR(500) DEFAULT NULL,
+    create_time DATETIME DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_audit_time (create_time),
+    KEY idx_audit_operator (operator_id, create_time),
+    KEY idx_audit_action (action)
+) COMMENT '敏感操作审计日志';

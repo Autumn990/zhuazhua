@@ -25,6 +25,7 @@ INSERT INTO `user` (id,username,phone,nickname,avatar,gender,city,bio,role,shelt
 (8, 'rongcheng_cd', '13800000008', '蓉城站管理员', '/static/avatar/admin1.png', 0, '成都', '蓉城小动物之家', 'SHELTER_ADMIN', 5, 0, 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
 (9, 'xihu_hz', '13800000009', '西湖站管理员', '/static/avatar/admin2.png', 2, '杭州', '西湖毛孩子救助站', 'SHELTER_ADMIN', 6, 0, 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
 (10, 'jiangcheng_wh', '13800000010', '江城站管理员', '/static/avatar/admin1.png', 0, '武汉', '江城流浪动物救助中心', 'SHELTER_ADMIN', 7, 0, 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
+(11, 'platform_admin', '13800000011', '平台超管', '/static/avatar/admin1.png', 0, '上海', '爪爪星球平台治理管理员', 'PLATFORM_ADMIN', NULL, 0, 1, DATE_SUB(NOW(), INTERVAL 200 DAY)),
 (21, 'buding_mama', '13900000021', '布丁妈妈', '/static/avatar/u3.png', 2, '上海', '家有两只猫，周末常去救助站做义工', 'USER', NULL, 157, 1, DATE_SUB(NOW(), INTERVAL 313 DAY)),
 (22, 'chai_not_fish', '13900000022', '阿柴不吃鱼', '/static/avatar/u4.png', 1, '上海', '柴犬新手铲屎官，正在学习正向训练', 'USER', NULL, 164, 1, DATE_SUB(NOW(), INTERVAL 326 DAY)),
 (23, 'juzuo_daren', '13900000023', '橘座大人', '/static/avatar/u5.png', 1, '北京', '被一只橘猫收编的人类', 'USER', NULL, 171, 1, DATE_SUB(NOW(), INTERVAL 339 DAY)),

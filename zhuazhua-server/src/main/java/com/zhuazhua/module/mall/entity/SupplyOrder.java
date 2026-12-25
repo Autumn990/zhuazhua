@@ -15,9 +15,11 @@ import java.time.LocalDateTime;
 @Data
 @TableName("supply_order")
 public class SupplyOrder {
+    public static final int WAIT_PAY = 0;
     public static final int PENDING_SHIP = 1;
     public static final int SHIPPED = 2;
     public static final int DONE = 3;
+    public static final int CANCELLED = 4;
 
     @TableId(type = IdType.AUTO)
     private Long id;

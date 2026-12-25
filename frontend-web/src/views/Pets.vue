@@ -58,6 +58,12 @@
       </router-link>
     </div>
     <div v-else class="empty-box">未找到符合条件的宠物</div>
+
+    <div v-if="total > q.pageSize" class="pager">
+      <button class="btn btn-outline btn-sm" :disabled="q.page <= 1" @click="load(q.page - 1)">上一页</button>
+      <span class="muted" style="font-size:13px">第 {{ q.page }} / {{ Math.ceil(total / q.pageSize) }} 页 · 共 {{ total }} 只</span>
+      <button class="btn btn-outline btn-sm" :disabled="q.page >= Math.ceil(total / q.pageSize)" @click="load(q.page + 1)">下一页</button>
+    </div>
   </div>
 </template>
 
@@ -115,5 +121,6 @@ onMounted(() => load(1))
 .pet-body { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .name-row { display: flex; justify-content: space-between; align-items: baseline; }
 .tags { display: flex; gap: 5px; flex-wrap: wrap; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 22px; }
 @media (max-width: 960px) { .pet-grid { grid-template-columns: repeat(2, 1fr); } }
 </style>

@@ -48,6 +48,15 @@
       <router-link to="/pages/flash/index" class="mp-btn mp-btn-primary">看看其他公益物资</router-link>
     </div>
 
+    <!-- 超时仅停止自动轮询；订单状态仍未知，可由用户手动刷新确认 -->
+    <div v-else-if="state === 'POLL_TIMEOUT'" class="mp-card center-card">
+      <div class="ring-icon warn">…</div>
+      <h2>订单仍在处理中</h2>
+      <p class="secondary desc">暂未收到最终状态，请稍后手动刷新或前往订单列表确认。请勿重复抢购。</p>
+      <button class="mp-btn mp-btn-primary" style="margin-bottom:10px" @click="checkStatus">刷新订单状态</button>
+      <router-link to="/pages/order/list" class="mp-btn mp-btn-outline">前往我的公益订单</router-link>
+    </div>
+
     <!-- M10-B2: 未开始 / 已结束 / 未预热 -->
     <div v-else class="mp-card center-card">
       <div class="ring-icon warn">⏰</div>
@@ -73,29 +82,46 @@ const msg = ref(route.query.msg || '')
 const title = ref(route.query.title || '')
 const price = ref(route.query.price || '0.00')
 let timer = null
+let polling = false
+let pollStartedAt = 0
+const POLL_INTERVAL_MS = 1000
+const POLL_MAX_MS = 60000
 
 async function checkStatus() {
-  if (!orderNo.value) return
+  if (!orderNo.value || polling) return
+  polling = true
   try {
     const st = await http.get(`/api/orders/${orderNo.value}/status`)
     if (st.status === 'PENDING_SHIP' || st.status === 'SHIPPED' || st.status === 'DONE') {
       state.value = 'SUCCESS'
-      clearInterval(timer)
+      clearTimeout(timer)
+      timer = null
     } else if (st.status === 'FAILED') {
       state.value = 'FAILED'
       msg.value = st.failReason || '订单创建失败，抢购资格已释放'
-      clearInterval(timer)
+      clearTimeout(timer)
+      timer = null
     }
-  } catch { /* wait next poll */ }
+  } catch { /* transient failure: keep status unknown and retry until the bounded timeout */ }
+  finally {
+    polling = false
+    if (state.value === 'ASYNC_PROCESSING') {
+      if (Date.now() - pollStartedAt >= POLL_MAX_MS) {
+        state.value = 'POLL_TIMEOUT'
+      } else {
+        timer = setTimeout(checkStatus, POLL_INTERVAL_MS)
+      }
+    }
+  }
 }
 
 onMounted(() => {
   if (state.value === 'ASYNC_PROCESSING' && orderNo.value) {
+    pollStartedAt = Date.now()
     checkStatus()
-    timer = setInterval(checkStatus, 1000)
   }
 })
-onBeforeUnmount(() => clearInterval(timer))
+onBeforeUnmount(() => clearTimeout(timer))
 </script>
 
 <style scoped>

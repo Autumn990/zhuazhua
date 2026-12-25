@@ -2,6 +2,9 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import AdminLayout from '@/layout/AdminLayout.vue'
 
+const platformOnlyPaths = new Set(['/platform/certs', '/platform/users', '/platform/audit-logs'])
+const sharedPaths = new Set(['/community'])
+
 const routes = [
   { path: '/login', name: 'Login', component: () => import('@/views/Login.vue'), meta: { title: '管理员登录' } },
   {
@@ -21,12 +24,16 @@ const routes = [
       { path: 'activities', name: 'Activities', component: () => import('@/views/Activities.vue'), meta: { title: '抢购活动', sub: '活动列表' } },
       { path: 'orders', name: 'Orders', component: () => import('@/views/Orders.vue'), meta: { title: '订单管理', sub: '发货与状态' } },
       { path: 'supply-orders', name: 'SupplyOrders', component: () => import('@/views/SupplyOrders.vue'), meta: { title: '用品订单', sub: '宠物用品发货' } },
-      { path: 'community', name: 'Community', component: () => import('@/views/Community.vue'), meta: { title: '社区管理', sub: '举报治理' } },
+      { path: 'community', name: 'Community', component: () => import('@/views/Community.vue'), meta: { title: '社区管理', sub: '内容治理' } },
       { path: 'users', name: 'Users', component: () => import('@/views/Users.vue'), meta: { title: '用户管理', sub: '往来用户' } },
       { path: 'stats', name: 'Stats', component: () => import('@/views/Stats.vue'), meta: { title: '数据统计', sub: '趋势与分布' } },
       { path: 'settings', name: 'Settings', component: () => import('@/views/Settings.vue'), meta: { title: '救助站设置', sub: '资料与认证' } },
+      { path: 'platform/certs', name: 'PlatformCerts', component: () => import('@/views/PlatformCerts.vue'), meta: { title: '平台治理', sub: '机构认证审批' } },
+      { path: 'platform/users', name: 'PlatformUsers', component: () => import('@/views/PlatformUsers.vue'), meta: { title: '平台治理', sub: '全站用户治理' } },
+      { path: 'platform/audit-logs', name: 'PlatformAuditLogs', component: () => import('@/views/PlatformAuditLogs.vue'), meta: { title: '平台治理', sub: '操作审计日志' } },
     ],
   },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
 const router = createRouter({
@@ -38,6 +45,16 @@ router.beforeEach((to) => {
   const auth = useAuthStore()
   if (to.path !== '/login' && !auth.isLoggedIn) {
     return '/login'
+  }
+  if (to.path === '/login') {
+    return true
+  }
+  const isPlatform = auth.user?.role === 'PLATFORM_ADMIN'
+  if (isPlatform && !platformOnlyPaths.has(to.path) && !sharedPaths.has(to.path)) {
+    return '/platform/certs'
+  }
+  if (!isPlatform && platformOnlyPaths.has(to.path)) {
+    return '/dashboard'
   }
   return true
 })

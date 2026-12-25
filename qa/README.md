@@ -38,3 +38,16 @@ node qa/api_full_test.mjs
 ```
 
 脚本会在 `qa/` 下生成 `api_full_results.json` 与运行日志，均已被 `.gitignore` 忽略。
+
+## Realistic demo seed（增量）
+
+在 `schema.sql + data.sql + demo_seed.sql` 已导入、后端 / MySQL / Redis / RabbitMQ 运行时执行：
+
+```bash
+node zhuazhua-server/sql/gen_realistic_seed.mjs
+node zhuazhua-server/sql/apply_realistic_seed.mjs
+```
+
+增强脚本只面向 `demo_seed` ID 空间，检测到 `test_data.sql` 的 201+ 测试用户会拒绝执行；不会重建表，也不会 `FLUSHDB`，只清理并重建 `flash:*` 抢购缓存。脚本可重复执行。
+
+演示账号口令统一为 `123456`（仅本地演示账号；数据库存储 Hutool BCrypt 哈希）。脚本不会创建额外账号或将真实凭据写入仓库。

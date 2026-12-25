@@ -24,6 +24,12 @@
         <span class="muted">·</span>
         <span><strong class="num">{{ home.postCount || 0 }}</strong> 动态</span>
       </div>
+      <div v-if="!isMe && commonFollows.length" class="common-row">
+        <span class="muted">共同关注（{{ commonFollows.length }}）：</span>
+        <router-link v-for="u in commonFollows" :key="u.id" :to="`/pages/user/home?id=${u.id}`" class="common-chip">
+          {{ u.nickname || '爪友' }}
+        </router-link>
+      </div>
     </div>
 
     <div class="mp-page">
@@ -48,22 +54,31 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import http, { getUser } from '@/utils/request'
+import http, { getToken, getUser } from '@/utils/request'
 import { excerpt } from '@/utils/text'
 
 const route = useRoute()
 const me = getUser()
 const home = ref(null)
 const posts = ref([])
+const commonFollows = ref([])
+const isMe = computed(() => !!me?.userId && Number(me.userId) === Number(home.value?.id))
 
-onMounted(async () => {
+async function load() {
   const uid = route.query.id || me?.userId || 3
+  commonFollows.value = []
   home.value = await http.get(`/api/users/${uid}/home`)
   const res = await http.get(`/api/users/${uid}/posts`)
   posts.value = res.list || []
-})
+  if (getToken() && !isMe.value) {
+    commonFollows.value = (await http.get(`/api/follow/common/${uid}`).catch(() => [])) || []
+  }
+}
+
+watch(() => route.query.id, () => { load() })
+onMounted(load)
 
 async function toggleFollow() {
   if (home.value.followed) { await http.delete(`/api/follow/${home.value.id}`); home.value.followed = false }
@@ -79,6 +94,8 @@ async function toggleFollow() {
 .f-btn.on { background: #E9ECEA; color: var(--color-text-secondary); }
 .inline-stats { display: flex; gap: 10px; font-size: 13px; color: var(--color-text-secondary); }
 .inline-stats strong { color: var(--color-text-primary); }
+.common-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; }
+.common-chip { padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,0.85); border: 1px solid rgba(57,59,56,0.1); color: var(--color-text-primary); }
 .tab-underline { border-bottom: 1px solid var(--color-border-default); margin-bottom: 12px; padding-bottom: 8px; }
 .utab.active { color: var(--color-primary); font-weight: 700; border-bottom: 2.5px solid var(--color-primary); padding-bottom: 8px; }
 .post-2col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

@@ -7,7 +7,7 @@
     <div v-if="pet" class="detail-grid">
       <div class="card gallery-card">
         <img :src="pet.cover || '/static/pet/orange.jpg'" :alt="pet.name" class="hero-img" />
-        <div class="muted" style="font-size:12px;margin-top:10px">✓ 已认证实拍 · 阳光流浪动物救助站拍摄</div>
+        <div class="muted" style="font-size:12px;margin-top:10px">✓ 已认证实拍 · {{ pet.shelterName || '公益救助站' }}拍摄</div>
       </div>
 
       <div class="card info-card">
@@ -39,8 +39,8 @@
         </div>
 
         <div class="shelter-box">
-          <div style="font-weight:700">阳光流浪动物救助站 <span class="tag tag-green" style="margin-left:6px">官方公益认证</span></div>
-          <div class="muted" style="font-size:12px;margin-top:4px">上海市浦东新区阳光路 88 号 · 领养完全免费</div>
+          <div style="font-weight:700">{{ pet.shelterName || '公益救助站' }} <span v-if="pet.shelterCertStatus === 2" class="tag tag-green" style="margin-left:6px">官方公益认证</span></div>
+          <div class="muted" style="font-size:12px;margin-top:4px">{{ pet.shelterAddress || '请联系救助站核实地址' }} · 领养完全免费</div>
         </div>
 
         <button class="btn btn-primary" style="width:100%;margin-top:16px" :disabled="pet.status !== 0" @click="openApply">
@@ -134,11 +134,12 @@ const faved = ref(false)
 const noticeOpen = ref(false)
 const applyOpen = ref(false)
 const submitting = ref(false)
-const agreeFamily = ref(true)
+const agreeFamily = ref(false)
 const form = reactive({ realName: '', phone: '', city: '上海', occupation: '', housing: '自有住房', hasExperience: 1, reason: '' })
 
 async function load() {
   pet.value = await http.get(`/api/pets/${route.params.id}`)
+  faved.value = !!pet.value?.favorited
   if (pet.value?.shelterId) {
     try { notice.value = await http.get(`/api/shelters/${pet.value.shelterId}/notice`) } catch { /* ignore */ }
   }
@@ -159,6 +160,8 @@ function openApply() {
 
 async function submitApply() {
   if (!form.realName || !form.phone || !form.city || !form.reason) return toast('请填写完整必填项')
+  if (!/^1[3-9]\d{9}$/.test(form.phone.trim())) return toast('请填写正确的 11 位手机号')
+  if (form.reason.trim().length > 1000) return toast('领养原因最多 1000 字')
   if (!agreeFamily.value) return toast('请确认家人同意领养')
   submitting.value = true
   try {

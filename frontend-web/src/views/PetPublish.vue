@@ -42,6 +42,12 @@
               <option value="大">大</option>
             </select>
           </label>
+          <label>归属救助站 *
+            <select v-model.number="form.shelterId" class="select" :disabled="isEdit && !!form.shelterId">
+              <option :value="null" disabled>请选择负责审核的救助站</option>
+              <option v-for="s in shelters" :key="s.id" :value="s.id">{{ s.name }}（{{ s.address || '地址未填' }}）</option>
+            </select>
+          </label>
           <label>所在城市
             <select v-model="form.city" class="select">
               <optgroup v-for="g in CITY_GROUPS" :key="g.province" :label="g.province">
@@ -122,14 +128,20 @@ const isEdit = !!route.query.id
 const uploading = ref(false)
 const submitting = ref(false)
 const rejectReason = ref('')
+const shelters = ref([])
 
 const form = reactive({
   name: '', species: '猫', breed: '', gender: 1, ageMonth: null, size: '中',
-  city: '上海', vaccinated: 1, neutered: 0, dewormed: 1,
+  city: '上海', shelterId: null, vaccinated: 1, neutered: 0, dewormed: 1,
   health: '', personality: '', story: '', images: [],
 })
 
 onMounted(async () => {
+  try {
+    shelters.value = await http.get('/api/shelters') || []
+    const city = (userStore.user?.city || '').replace(/市$/, '')
+    form.shelterId = shelters.value.find((s) => (s.address || '').replace(/市/g, '').includes(city))?.id || shelters.value[0]?.id || null
+  } catch { /* ignore */ }
   if (!userStore.isLoggedIn) {
     toast('请先登录后再发布')
     router.replace(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
@@ -148,7 +160,7 @@ onMounted(async () => {
       return
     }
     Object.assign(form, {
-      name: d.name, species: d.species || '猫', breed: d.breed || '', gender: d.gender ?? 0,
+      name: d.name, shelterId: d.shelterId ?? null, species: d.species || '猫', breed: d.breed || '', gender: d.gender ?? 0,
       ageMonth: d.ageMonth ?? null, size: d.size || '中', city: d.city || form.city,
       vaccinated: d.vaccinated ? 1 : 0, neutered: d.neutered ? 1 : 0, dewormed: d.dewormed ? 1 : 0,
       health: d.health || '', personality: d.personality || '', story: d.story || '',
@@ -171,7 +183,7 @@ async function onPickImages(e) {
   try {
     for (const file of files.slice(0, remain)) {
       if (file.type && !file.type.startsWith('image/')) { toast('仅支持图片文件'); continue }
-      if (file.size > 10 * 1024 * 1024) { toast('单张图片不能超过 10MB'); continue }
+      if (file.size > 5 * 1024 * 1024) { toast('单张图片不能超过 5MB'); continue }
       const fd = new FormData()
       fd.append('file', file)
       const url = await http.post('/api/upload', fd)
@@ -190,6 +202,7 @@ async function submit() {
   const name = (form.name || '').trim()
   if (!name) return toast('请填写宠物昵称')
   if (!form.species) return toast('请选择宠物物种')
+  if (!isEdit && !form.shelterId) return toast('请选择负责审核的救助站')
   if (form.ageMonth !== null && form.ageMonth !== '' && (Number(form.ageMonth) < 0 || Number(form.ageMonth) > 360)) {
     return toast('月龄需在 0–360 之间')
   }

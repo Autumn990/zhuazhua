@@ -40,8 +40,8 @@
 
     <div class="bottom-bar">
       <router-link to="/pages/order/list" class="b-ic"><span>📋</span><small>公益订单</small></router-link>
-      <button class="mp-btn mp-btn-primary" style="flex:1" :disabled="loading" @click="onGrab">
-        {{ loading ? '抢购中...' : `立即抢购 ¥${Number(act.flashPrice || 0).toFixed(2)}` }}
+      <button class="mp-btn mp-btn-primary" style="flex:1" :disabled="loading || !canGrab" @click="onGrab">
+        {{ loading ? '抢购中...' : (canGrab ? `立即抢购 ¥${Number(act.flashPrice || 0).toFixed(2)}` : grabUnavailableText) }}
       </button>
     </div>
   </div>
@@ -56,13 +56,18 @@ const route = useRoute()
 const router = useRouter()
 const act = ref(null)
 const loading = ref(false)
-const form = reactive({ receiver: '张三', receiverPhone: '13800000003', address: '上海市浦东新区阳光路 88 号' })
+const form = reactive({ receiver: '', receiverPhone: '', address: '' })
+const canGrab = computed(() => act.value?.phase === 'ONGOING' && Number(act.value?.remainStock) > 0)
+const grabUnavailableText = computed(() => act.value?.phase === 'NOT_WARMED' ? '活动暂不可抢，请联系管理员' : (act.value?.phase === 'NOT_STARTED' ? '活动尚未开始' : '当前不可抢购'))
 const pct = computed(() => (!act.value?.totalStock ? 0 : Math.min(100, Math.round(((act.value.totalStock - act.value.remainStock) / act.value.totalStock) * 100))))
 
 onMounted(async () => { act.value = await http.get(`/api/mall/activities/${route.query.id}`) })
 
 async function onGrab() {
   if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  if (!form.receiver.trim()) return toast('请填写收货人')
+  if (!/^1[3-9]\d{9}$/.test(form.receiverPhone.trim())) return toast('请填写正确的 11 位手机号')
+  if (!form.address.trim()) return toast('请填写收货地址')
   loading.value = true
   try {
     const res = await http.post(`/api/mall/flash/${route.query.id}/grab`, form)

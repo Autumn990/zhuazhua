@@ -19,6 +19,9 @@ public class MallOrder {
     public static final int SHIPPED = 2;
     public static final int DONE = 3;
     public static final int FAILED = 4;
+    /** 新增状态（不改动 0~4 历史编号）：5待支付 6已取消 */
+    public static final int WAIT_PAY = 5;
+    public static final int CANCELLED = 6;
 
     @TableId(type = IdType.AUTO)
     private Long id;

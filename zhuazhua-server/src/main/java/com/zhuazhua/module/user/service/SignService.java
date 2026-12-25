@@ -60,7 +60,8 @@ public class SignService {
         List<Integer> days = signMapper.selectList(new LambdaQueryWrapper<SignIn>().eq(SignIn::getUserId, uid)
                         .ge(SignIn::getSignDate, today.withDayOfMonth(1)).le(SignIn::getSignDate, today))
                 .stream().map(x -> x.getSignDate().getDayOfMonth()).collect(Collectors.toList());
-        int points = userMapper.selectById(uid).getPoints();
+        User u = userMapper.selectById(uid);
+        int points = u == null || u.getPoints() == null ? 0 : u.getPoints();
         return new SignVO(t != null, last == null ? 0 : last.getContinuousDays(), t != null && gain == 0 ? t.getPointsGain() : gain, points, days);
     }
 }

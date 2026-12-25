@@ -3,21 +3,21 @@
     <div class="kpi-row">
       <div class="kpi-mini">
         <div class="label">在售公益商品</div>
-        <div class="val num">{{ onShelfCount }}</div>
+        <div class="val num">{{ summary.onShelf }}</div>
       </div>
       <div class="kpi-mini">
         <div class="label">商品总数</div>
-        <div class="val num">{{ total }}</div>
+        <div class="val num">{{ summary.total }}</div>
       </div>
       <div class="kpi-mini">
         <div class="label">已下架商品</div>
-        <div class="val num">{{ total - onShelfCount }}</div>
+        <div class="val num">{{ summary.offShelf }}</div>
       </div>
     </div>
 
     <div class="page-card">
       <div class="page-head">
-        <div class="page-title">A07 商品管理</div>
+        <div class="page-title">商品管理</div>
         <el-button class="btn-orange" @click="openEdit()">
           <el-icon><Plus /></el-icon> 新增商品
         </el-button>
@@ -91,7 +91,15 @@
         </el-form-item>
         <el-form-item label="参考价"><el-input-number v-model="form.price" :min="0" :precision="2" style="width: 100%" /></el-form-item>
         <el-form-item label="库存"><el-input-number v-model="form.stock" :min="0" :max="99999" style="width: 100%" /></el-form-item>
-        <el-form-item label="封面图URL"><el-input v-model="form.cover" maxlength="255" placeholder="/static/prod/food.jpg" /></el-form-item>
+        <el-form-item label="封面图">
+          <div style="display:flex;gap:8px;width:100%;align-items:center">
+            <el-input v-model="form.cover" maxlength="255" placeholder="/static/prod/food.jpg 或上传后地址" />
+            <label class="el-button el-button--default" style="cursor:pointer;margin:0">
+              <input type="file" accept="image/*" hidden @change="onUploadCover" />
+              上传
+            </label>
+          </div>
+        </el-form-item>
         <el-form-item label="商品详情"><el-input v-model="form.detail" type="textarea" :rows="3" /></el-form-item>
       </el-form>
       <template #footer>
@@ -103,25 +111,45 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 
 const loading = ref(false)
 const list = ref([])
 const total = ref(0)
+const summary = reactive({ total: 0, onShelf: 0, offShelf: 0 })
 const categoryOptions = ref(['宠物粮', '驱虫药', '保暖窝', '猫砂', '零食', '玩具', '清洁护理', '其他'])
 const query = reactive({ keyword: '', category: '', page: 1, size: 10 })
 const dialogOpen = ref(false)
 const form = reactive({ id: null, name: '', category: '宠物粮', price: 0, stock: 100, cover: '', detail: '', status: 1 })
-const onShelfCount = computed(() => list.value.filter((x) => x.status === 1).length)
+
+async function loadSummary() {
+  try {
+    Object.assign(summary, await http.get('/admin/products/summary'))
+  } catch { /* ignore */ }
+}
 
 async function load(p = query.page) {
   query.page = p; loading.value = true
   try {
-    const res = await http.get('/admin/products', { params: query })
+    const [res] = await Promise.all([
+      http.get('/admin/products', { params: query }),
+      loadSummary(),
+    ])
     list.value = res.list || []; total.value = res.total || 0
   } finally { loading.value = false }
+}
+
+async function onUploadCover(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.size > 5 * 1024 * 1024) return ElMessage.warning('图片大小不能超过 5MB')
+  const fd = new FormData()
+  fd.append('file', file)
+  form.cover = await http.post('/api/upload', fd)
+  ElMessage.success('上传成功')
 }
 function openEdit(row) {
   if (row) Object.assign(form, row)

@@ -2,7 +2,7 @@
   <div class="stats-page">
     <div class="page-card" style="margin-bottom: 16px">
       <div class="page-head">
-        <div class="page-title">数据统计 · 近 {{ days }} 日业务趋势（A12）</div>
+        <div class="page-title">数据统计 · 近 {{ days }} 日业务趋势</div>
         <el-radio-group v-model="days" size="small" @change="loadTrend">
           <el-radio-button :value="7">近7天</el-radio-button>
           <el-radio-button :value="30">近30天</el-radio-button>

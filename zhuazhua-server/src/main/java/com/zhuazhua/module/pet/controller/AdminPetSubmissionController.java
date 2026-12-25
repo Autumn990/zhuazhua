@@ -20,7 +20,7 @@ public class AdminPetSubmissionController {
     @Resource
     private PetSubmissionService submissionService;
 
-    @Operation(summary = "送养申请审核列表（全部救助站管理员共享队列）")
+    @Operation(summary = "送养申请审核列表（当前救助站）")
     @GetMapping
     public Result<PageResult<PetSubmissionVO>> page(@RequestParam(required = false) Integer status,
                                                     @RequestParam(required = false) String keyword,

@@ -35,7 +35,7 @@
           <span v-if="p.personality" class="tag">{{ p.personality }}</span>
         </div>
         <div class="pm-foot">
-          <span class="muted" style="font-size:12px">阳光站 · 待领养</span>
+          <span class="muted" style="font-size:12px">{{ p.shelterName || '公益救助站' }} · 待领养</span>
           <span class="btn btn-soft btn-sm">申请领养</span>
         </div>
       </router-link>

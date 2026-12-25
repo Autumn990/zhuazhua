@@ -18,6 +18,7 @@ const routes = [
   { path: '/search', component: () => import('@/views/Search.vue') },
   { path: '/users/:id/follows', component: () => import('@/views/Follows.vue') },
   { path: '/users/:id', component: () => import('@/views/UserHome.vue') },
+  { path: '/:pathMatch(.*)*', redirect: '/' },
 ]
 
 export default createRouter({

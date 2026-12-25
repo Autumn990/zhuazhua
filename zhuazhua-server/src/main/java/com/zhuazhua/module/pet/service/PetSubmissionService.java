@@ -56,6 +56,7 @@ public class PetSubmissionService {
 
     // ---------------- 用户端 ----------------
 
+    @Transactional(rollbackFor = Exception.class)
     public Long submit(Long uid, PetSubmissionForm form) {
         User user = userMapper.selectById(uid);
         if (user == null) {
@@ -66,6 +67,7 @@ public class PetSubmissionService {
         if (!StringUtils.hasText(s.getCity())) {
             s.setCity(trim(user.getCity()));
         }
+        s.setShelterId(resolveShelterId(s.getCity(), form.getShelterId()));
         s.setStatus(PetSubmission.STATUS_PENDING);
         submissionMapper.insert(s);
         messageService.send(uid, "ADOPTION", "送养申请已提交",
@@ -88,7 +90,8 @@ public class PetSubmissionService {
         return toVOs(List.of(getOwned(id, uid)), false).get(0);
     }
 
-    /** 修改：仅待审核/已驳回可改；已驳回修改后自动重新进入待审核。 */
+    /** 修改：仅待审核/已驳回可改；已驳回修改后自动重新进入待审核，并允许按新城市/站点改派归属救助站。 */
+    @Transactional(rollbackFor = Exception.class)
     public void update(Long id, Long uid, PetSubmissionForm form) {
         PetSubmission old = getOwned(id, uid);
         if (old.getStatus() != PetSubmission.STATUS_PENDING && old.getStatus() != PetSubmission.STATUS_REJECTED) {
@@ -98,10 +101,13 @@ public class PetSubmissionService {
         if (!StringUtils.hasText(n.getCity())) {
             n.setCity(old.getCity());
         }
+        boolean allowReassign = old.getShelterId() == null || old.getStatus() == PetSubmission.STATUS_REJECTED;
+        Long nextShelterId = allowReassign ? resolveShelterId(n.getCity(), form.getShelterId()) : old.getShelterId();
         int rows = submissionMapper.update(null, new LambdaUpdateWrapper<PetSubmission>()
                 .eq(PetSubmission::getId, id).eq(PetSubmission::getUserId, uid)
                 .in(PetSubmission::getStatus, PetSubmission.STATUS_PENDING, PetSubmission.STATUS_REJECTED)
                 .set(PetSubmission::getCity, n.getCity())
+                .set(allowReassign, PetSubmission::getShelterId, nextShelterId)
                 .set(PetSubmission::getName, n.getName())
                 .set(PetSubmission::getSpecies, n.getSpecies())
                 .set(PetSubmission::getBreed, n.getBreed())
@@ -127,6 +133,7 @@ public class PetSubmissionService {
                 "您修改了「" + n.getName() + "」的送养信息，已重新提交等待管理员审核", id);
     }
 
+    @Transactional(rollbackFor = Exception.class)
     public void withdraw(Long id, Long uid) {
         PetSubmission old = getOwned(id, uid);
         if (old.getStatus() != PetSubmission.STATUS_PENDING) {
@@ -148,7 +155,13 @@ public class PetSubmissionService {
         if (old.getStatus() != PetSubmission.STATUS_REJECTED && old.getStatus() != PetSubmission.STATUS_WITHDRAWN) {
             throw new BizException(ErrorCode.CONFLICT, "仅已驳回或已撤回的申请可删除");
         }
-        submissionMapper.deleteById(id);
+        int rows = submissionMapper.delete(new LambdaQueryWrapper<PetSubmission>()
+                .eq(PetSubmission::getId, id)
+                .eq(PetSubmission::getUserId, uid)
+                .in(PetSubmission::getStatus, PetSubmission.STATUS_REJECTED, PetSubmission.STATUS_WITHDRAWN));
+        if (rows == 0) {
+            throw new BizException(ErrorCode.CONFLICT, "申请状态已变化，请刷新后重试");
+        }
     }
 
     // ---------------- 管理端 ----------------
@@ -158,6 +171,7 @@ public class PetSubmissionService {
         int s = Math.min(Math.max(size, 1), 50);
         Page<PetSubmission> res = submissionMapper.selectPage(new Page<>(p, s),
                 new LambdaQueryWrapper<PetSubmission>()
+                        .eq(PetSubmission::getShelterId, UserHolder.requireShelterId())
                         .eq(status != null, PetSubmission::getStatus, status)
                         .like(StringUtils.hasText(keyword), PetSubmission::getName, trim(keyword))
                         .eq(StringUtils.hasText(species), PetSubmission::getSpecies, trim(species))
@@ -167,34 +181,33 @@ public class PetSubmissionService {
     }
 
     public PetSubmissionVO adminDetail(Long id) {
-        PetSubmission s = submissionMapper.selectById(id);
-        if (s == null) {
-            throw new BizException(ErrorCode.NOT_FOUND, "送养申请不存在");
-        }
+        PetSubmission s = getForShelter(id);
         return toVOs(List.of(s), true).get(0);
     }
 
     public long pendingCount() {
         return submissionMapper.selectCount(new LambdaQueryWrapper<PetSubmission>()
+                .eq(PetSubmission::getShelterId, UserHolder.requireShelterId())
                 .eq(PetSubmission::getStatus, PetSubmission.STATUS_PENDING));
     }
 
     /** 通过：生成正式宠物档案（归属选定救助站、个人送养来源），并回填 petId。 */
     @Transactional(rollbackFor = Exception.class)
     public Long approve(Long id, Long reviewerId, Long shelterId) {
-        if (shelterId == null) {
-            throw new BizException("请选择归属救助站");
+        Long currentShelterId = UserHolder.requireShelterId();
+        if (shelterId != null && !currentShelterId.equals(shelterId)) {
+            throw new BizException(ErrorCode.FORBIDDEN);
         }
+        shelterId = currentShelterId;
         Shelter shelter = shelterMapper.selectById(shelterId);
         if (shelter == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "归属救助站不存在");
         }
-        PetSubmission s = submissionMapper.selectById(id);
-        if (s == null) {
-            throw new BizException(ErrorCode.NOT_FOUND, "送养申请不存在");
-        }
+        PetSubmission s = getForShelter(id);
         int rows = submissionMapper.update(null, new LambdaUpdateWrapper<PetSubmission>()
-                .eq(PetSubmission::getId, id).eq(PetSubmission::getStatus, PetSubmission.STATUS_PENDING)
+                .eq(PetSubmission::getId, id)
+                .eq(PetSubmission::getShelterId, UserHolder.requireShelterId())
+                .eq(PetSubmission::getStatus, PetSubmission.STATUS_PENDING)
                 .set(PetSubmission::getStatus, PetSubmission.STATUS_APPROVED)
                 .set(PetSubmission::getReviewerId, reviewerId)
                 .set(PetSubmission::getReviewTime, LocalDateTime.now())
@@ -222,14 +235,7 @@ public class PetSubmissionService {
         pet.setStatus(0);
         pet.setSource(1);
         pet.setOwnerUserId(s.getUserId());
-        // 审核接口位于 /admin/**，插入宠物时临时清空租户上下文，确保归属救助站为管理员所选站点
-        Long scope = UserHolder.shelterScope();
-        UserHolder.setShelterScope(null);
-        try {
-            petMapper.insert(pet);
-        } finally {
-            UserHolder.setShelterScope(scope);
-        }
+        petMapper.insert(pet);
         submissionMapper.update(null, new LambdaUpdateWrapper<PetSubmission>()
                 .eq(PetSubmission::getId, id)
                 .set(PetSubmission::getPetId, pet.getId()));
@@ -239,6 +245,7 @@ public class PetSubmissionService {
     }
 
     /** 驳回：必须填写原因，站内信通知发布人，可修改后重新提交。 */
+    @Transactional(rollbackFor = Exception.class)
     public void reject(Long id, Long reviewerId, String reason) {
         String r = trim(reason);
         if (r.isEmpty()) {
@@ -247,12 +254,12 @@ public class PetSubmissionService {
         if (r.length() > 200) {
             throw new BizException("驳回原因最多 200 个字");
         }
-        PetSubmission s = submissionMapper.selectById(id);
-        if (s == null) {
-            throw new BizException(ErrorCode.NOT_FOUND, "送养申请不存在");
-        }
+        PetSubmission s = getForShelter(id);
         int rows = submissionMapper.update(null, new LambdaUpdateWrapper<PetSubmission>()
-                .eq(PetSubmission::getId, id).eq(PetSubmission::getStatus, PetSubmission.STATUS_PENDING)
+                .eq(PetSubmission::getId, id)
+                .eq(PetSubmission::getShelterId, UserHolder.requireShelterId())
+                .eq(PetSubmission::getStatus, PetSubmission.STATUS_PENDING)
+                .set(PetSubmission::getShelterId, UserHolder.requireShelterId())
                 .set(PetSubmission::getStatus, PetSubmission.STATUS_REJECTED)
                 .set(PetSubmission::getRejectReason, r)
                 .set(PetSubmission::getReviewerId, reviewerId)
@@ -265,6 +272,37 @@ public class PetSubmissionService {
     }
 
     // ---------------- 内部工具 ----------------
+
+    private PetSubmission getForShelter(Long id) {
+        PetSubmission submission = submissionMapper.selectOne(new LambdaQueryWrapper<PetSubmission>()
+                .eq(PetSubmission::getId, id)
+                .eq(PetSubmission::getShelterId, UserHolder.requireShelterId()));
+        if (submission == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "送养申请不存在");
+        }
+        return submission;
+    }
+
+    private Long resolveShelterId(String city, Long requestedShelterId) {
+        if (requestedShelterId != null) {
+            if (shelterMapper.selectById(requestedShelterId) == null) {
+                throw new BizException(ErrorCode.NOT_FOUND, "救助站不存在");
+            }
+            return requestedShelterId;
+        }
+        String normalizedCity = com.zhuazhua.common.CityUtils.normalize(city);
+        List<Shelter> shelters = shelterMapper.selectList(new LambdaQueryWrapper<Shelter>().orderByAsc(Shelter::getId));
+        for (Shelter shelter : shelters) {
+            if (StringUtils.hasText(normalizedCity) && shelter.getAddress() != null
+                    && shelter.getAddress().replace("市", "").contains(normalizedCity)) {
+                return shelter.getId();
+            }
+        }
+        if (shelters.isEmpty()) {
+            throw new BizException(ErrorCode.NOT_FOUND, "暂无可用救助站");
+        }
+        return shelters.get(0).getId();
+    }
 
     private PetSubmission getOwned(Long id, Long uid) {
         PetSubmission s = submissionMapper.selectById(id);
@@ -371,7 +409,7 @@ public class PetSubmissionService {
         list.stream().map(PetSubmission::getReviewerId).filter(java.util.Objects::nonNull).forEach(userIds::add);
         Map<Long, User> users = userIds.isEmpty() ? Collections.emptyMap()
                 : userMapper.selectBatchIds(userIds).stream().collect(Collectors.toMap(User::getId, Function.identity()));
-        List<Shelter> shelters = shelterMapper.selectList(null);
+        List<Shelter> shelters = shelterMapper.selectList(new LambdaQueryWrapper<Shelter>().orderByAsc(Shelter::getId));
         Map<Long, Shelter> shelterMap = shelters.stream().collect(Collectors.toMap(Shelter::getId, Function.identity()));
         List<PetSubmissionVO> vos = new ArrayList<>();
         for (PetSubmission s : list) {

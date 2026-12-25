@@ -1,8 +1,8 @@
 <template>
   <div class="mp-page">
     <div class="mp-card">
-      <textarea v-model="form.content" class="pub-ta" maxlength="500" rows="6" placeholder="记录一下毛孩子今天的新技能或温暖瞬间..."></textarea>
-      <div class="muted" style="text-align:right;font-size:11px;margin-top:4px">{{ form.content.length }}/500</div>
+      <textarea v-model="form.content" class="pub-ta" maxlength="2000" rows="6" placeholder="记录一下毛孩子今天的新技能或温暖瞬间..."></textarea>
+      <div class="muted" style="text-align:right;font-size:11px;margin-top:4px">{{ form.content.length }}/2000</div>
       <div class="pub-imgs">
         <div v-for="(img, i) in form.images" :key="img" class="pub-img" :class="{ cover: form.cover === img }">
           <img :src="img" alt="" />
@@ -61,7 +61,7 @@ async function onPickImages(e) {
   try {
     for (const file of files.slice(0, remain)) {
       if (file.type && !file.type.startsWith('image/')) { toast('仅支持图片文件'); continue }
-      if (file.size > 10 * 1024 * 1024) { toast('单张图片不能超过 10MB'); continue }
+      if (file.size > 5 * 1024 * 1024) { toast('单张图片不能超过 5MB'); continue }
       const fd = new FormData()
       fd.append('file', file)
       const url = await http.post('/api/upload', fd)

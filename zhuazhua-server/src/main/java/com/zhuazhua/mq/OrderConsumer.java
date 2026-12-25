@@ -21,7 +21,7 @@ public class OrderConsumer {
     @Resource
     private OrderService orderService;
 
-    @RabbitListener(queues = MqConstants.ORDER_QUEUE)
+    @RabbitListener(queues = "${zhuazhua.mq.prefix:}" + MqConstants.ORDER_QUEUE)
     public void onMessage(Message message, Channel channel) throws IOException {
         long tag = message.getMessageProperties().getDeliveryTag();
         OrderMessage om;

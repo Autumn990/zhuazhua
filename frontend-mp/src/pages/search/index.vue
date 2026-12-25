@@ -28,7 +28,7 @@
 
     <template v-else>
       <div class="tab-bar">
-        <button v-for="t in [{ k: 'pet', l: '宠物' }, { k: 'prod', l: '公益物资' }]" :key="t.k" class="t-item" :class="{ active: tab === t.k }" @click="tab = t.k">
+        <button v-for="t in [{ k: 'pet', l: '宠物' }, { k: 'prod', l: '用品物资' }, { k: 'post', l: '动态' }]" :key="t.k" class="t-item" :class="{ active: tab === t.k }" @click="tab = t.k">
           {{ t.l }}
         </button>
       </div>
@@ -43,7 +43,7 @@
               <span v-if="p.vaccinated" class="mp-tag green">已免疫</span>
             </div>
             <div style="font-weight:700;font-size:15px">{{ p.name }} <span :style="{ color: p.gender === 1 ? '#4A7FA8' : '#E06C9F' }">{{ p.gender === 1 ? '♂' : '♀' }}</span></div>
-            <div class="muted" style="font-size:11px;margin:2px 0">{{ p.ageMonth }}月 · {{ p.breed || p.species }} · 阳光流浪动物救助站</div>
+            <div class="muted" style="font-size:11px;margin:2px 0">{{ p.ageMonth }}月 · {{ p.breed || p.species }} · {{ p.shelterName || '公益救助站' }}</div>
             <div class="row-between" style="margin-top:6px">
               <span class="muted" style="font-size:11px">{{ p.personality || '亲人粘人' }}</span>
               <span class="apply-pill">申请领养</span>
@@ -53,8 +53,8 @@
         <div v-if="!pets.length" class="empty">未找到匹配的宠物</div>
       </template>
 
-      <template v-else>
-        <router-link v-for="g in products" :key="g.id" to="/pages/flash/index" class="mp-card h-card" style="display:flex">
+      <template v-else-if="tab === 'prod'">
+        <router-link v-for="g in products" :key="g.id" :to="`/pages/supply/detail?id=${g.id}`" class="mp-card h-card" style="display:flex">
           <img :src="g.cover || '/static/prod/food.jpg'" class="h-pic" :alt="g.name" />
           <div class="h-body">
             <span class="mp-tag green">{{ g.category }}</span>
@@ -62,7 +62,19 @@
             <div class="num" style="color:var(--color-primary);font-weight:800">¥{{ Number(g.price || 0).toFixed(2) }}</div>
           </div>
         </router-link>
-        <div v-if="!products.length" class="empty">未找到匹配的公益物资</div>
+        <div v-if="!products.length" class="empty">未找到匹配的用品物资</div>
+      </template>
+
+      <template v-else>
+        <router-link v-for="po in posts" :key="po.id" :to="`/pages/community/detail?id=${po.id}`" class="mp-card h-card" style="display:flex">
+          <img v-if="po.cover || (po.images && po.images.length)" :src="po.cover || po.images[0]" class="h-pic" alt="" />
+          <div class="h-body">
+            <span v-if="po.topic" class="mp-tag orange"># {{ po.topic }}</span>
+            <div style="font-size:13px;margin:6px 0">{{ po.content.slice(0, 50) }}</div>
+            <div class="muted" style="font-size:11px">{{ po.nickname || '爪友' }} · ❤️ {{ po.likeCount }}</div>
+          </div>
+        </router-link>
+        <div v-if="!posts.length" class="empty">未找到匹配的动态</div>
       </template>
     </template>
   </div>
@@ -77,6 +89,7 @@ const tab = ref('pet')
 const searched = ref(false)
 const pets = ref([])
 const products = ref([])
+const posts = ref([])
 const history = ref(JSON.parse(localStorage.getItem('zz_search_hist') || '["橘子","奶糖","宠物粮"]'))
 const hots = ['橘子', '阳光救助站', '幼猫领养', '豆包', '驱虫药', '保暖窝']
 
@@ -90,6 +103,7 @@ async function doSearch() {
   const res = await http.get('/api/search', { params: { keyword: k } })
   pets.value = res.pets || []
   products.value = res.products || []
+  posts.value = res.posts || []
   searched.value = true
 }
 </script>

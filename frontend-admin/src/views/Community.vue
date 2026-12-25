@@ -1,9 +1,9 @@
 <template>
   <div class="page-card">
     <div class="page-head">
-      <div class="page-title">社区内容管理（A10）</div>
+      <div class="page-title">社区内容管理</div>
       <div class="head-tools">
-        <el-radio-group v-model="mode" size="small" @change="onModeChange">
+        <el-radio-group v-if="!isPlatformAdmin" v-model="mode" size="small" @change="onModeChange">
           <el-radio-button value="reports">违规举报</el-radio-button>
           <el-radio-button value="posts">动态内容</el-radio-button>
         </el-radio-group>
@@ -97,12 +97,15 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
 import { CITY_GROUPS } from '@/utils/cities'
 
-const mode = ref('reports')
+const auth = useAuthStore()
+const isPlatformAdmin = computed(() => auth.user?.role === 'PLATFORM_ADMIN')
+const mode = ref(isPlatformAdmin.value ? 'posts' : 'reports')
 const loading = ref(false)
 const list = ref([])
 const total = ref(0)
@@ -169,7 +172,7 @@ async function handle(row, action) {
   load()
 }
 
-onMounted(() => load(1))
+onMounted(() => (mode.value === 'posts' ? loadPosts(1) : load(1)))
 </script>
 
 <style scoped>

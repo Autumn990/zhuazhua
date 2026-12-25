@@ -25,6 +25,10 @@ spring:
     port: 5672
     username: ${RABBIT_USER:}
     password: ${RABBIT_PASSWORD:}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     listener:
       simple:
         acknowledge-mode: manual
@@ -40,11 +44,24 @@ spring:
 mybatis-plus:
   type-aliases-package: com.zhuazhua.module.*.entity
 logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [%X{traceId}] %logger{36} - %msg%n"
   level:
-    com.zhuazhua: debug
+    com.zhuazhua: info
 zhuazhua:
   sms:
-    mock-code: ${SMS_MOCK_CODE:123456}
+    mock-code: ${SMS_MOCK_CODE:}
   upload-dir: ${UPLOAD_DIR:./uploads}
+  private-upload-dir: ${PRIVATE_UPLOAD_DIR:./private-uploads}
+  upload:
+    rate-limit-per-minute: ${UPLOAD_RATE_LIMIT:30}
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
+  auth:
+    allow-legacy-default-password: ${ALLOW_LEGACY_DEFAULT_PASSWORD:false}
+    max-fail-attempts: ${AUTH_MAX_FAIL_ATTEMPTS:5}
+    lock-minutes: ${AUTH_LOCK_MINUTES:15}
+  pay:
+    allow-mock-pay: ${ALLOW_MOCK_PAY:false}
   report:
     default-shelter-id: 1

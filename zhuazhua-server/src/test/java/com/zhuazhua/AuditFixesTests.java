@@ -27,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
 @SpringBootTest
+@org.springframework.test.context.TestPropertySource(properties = {"zhuazhua.sms.mock-code=123456", "zhuazhua.auth.allow-legacy-default-password=true", "spring.rabbitmq.listener.simple.auto-startup=false"})
 @AutoConfigureMockMvc
 class AuditFixesTests {
     @Autowired MockMvc mvc;

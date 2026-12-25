@@ -2,7 +2,7 @@
   <div v-loading="loading">
     <div class="page-head" style="margin-bottom: 14px">
       <div class="page-title">
-        A05 领养申请审核详情
+        领养申请审核详情
         <el-tag v-if="app" :type="stMap[app.status]?.type">{{ stMap[app.status]?.label }}</el-tag>
       </div>
       <el-button @click="$router.push('/adoptions')">← 返回列表</el-button>
@@ -19,7 +19,7 @@
               <strong style="font-size: 18px">{{ detail.petName }}</strong>
               <div class="muted" style="font-size: 12px; margin-top: 4px">宠物 ID：#{{ detail.petId }}</div>
               <div style="margin-top: 8px; display: flex; gap: 6px">
-                <el-tag size="small" type="success">阳光流浪动物救助站</el-tag>
+                <el-tag size="small" type="success">{{ detail.shelterName || auth.shelter?.name || '认证救助站' }}</el-tag>
                 <el-tag size="small" effect="plain">官方认证档案</el-tag>
               </div>
             </div>
@@ -32,7 +32,12 @@
             <el-descriptions-item label="申请单号">{{ app.appNo }}</el-descriptions-item>
             <el-descriptions-item label="提交时间">{{ fmtTime(app.createTime) }}</el-descriptions-item>
             <el-descriptions-item label="申请人姓名">{{ app.realName }}</el-descriptions-item>
-            <el-descriptions-item label="联系电话（脱敏）">{{ app.phone }}</el-descriptions-item>
+            <el-descriptions-item label="联系电话">
+              <span>{{ plainPhone || app.phone }}</span>
+              <el-button v-if="!plainPhone && (app.status === 0 || app.status === 1)" link type="primary" size="small" style="margin-left:8px" @click="revealPhone">
+                查看完整号码
+              </el-button>
+            </el-descriptions-item>
             <el-descriptions-item label="所在城市">{{ app.city }}</el-descriptions-item>
             <el-descriptions-item label="职业">{{ app.occupation || '-' }}</el-descriptions-item>
             <el-descriptions-item label="居住条件">{{ app.housing }}</el-descriptions-item>
@@ -93,10 +98,13 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
+import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const auth = useAuthStore()
 const loading = ref(false)
 const detail = ref(null)
+const plainPhone = ref('')
 const app = computed(() => detail.value?.application)
 const rejectReason = ref('')
 const quickReasons = ['未封窗/封窗不合格', '家庭意见不一致', '养宠理念不合', '居住不稳定', '电话联系未接通', '资料不完整']
@@ -105,7 +113,13 @@ const fmtTime = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 
 async function load() {
   loading.value = true
+  plainPhone.value = ''
   try { detail.value = await http.get(`/admin/adoptions/${route.params.id}`) } finally { loading.value = false }
+}
+
+async function revealPhone() {
+  const res = await http.get(`/admin/adoptions/${route.params.id}/contact`)
+  plainPhone.value = res.phone || ''
 }
 
 async function onApprove() {

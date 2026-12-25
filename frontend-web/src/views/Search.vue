@@ -33,7 +33,8 @@
     <template v-else>
       <div class="res-tabs">
         <button class="rtab" :class="{ active: tab === 'pet' }" @click="tab = 'pet'">宠物 <span class="cnt">{{ pets.length }}</span></button>
-        <button class="rtab" :class="{ active: tab === 'prod' }" @click="tab = 'prod'">公益物资 <span class="cnt">{{ products.length }}</span></button>
+        <button class="rtab" :class="{ active: tab === 'prod' }" @click="tab = 'prod'">用品物资 <span class="cnt">{{ products.length }}</span></button>
+        <button class="rtab" :class="{ active: tab === 'post' }" @click="tab = 'post'">社区动态 <span class="cnt">{{ posts.length }}</span></button>
       </div>
 
       <template v-if="tab === 'pet'">
@@ -51,7 +52,7 @@
                 {{ p.name }}
                 <span :style="{ color: p.gender === 1 ? '#4A7FA8' : '#E06C9F' }">{{ p.gender === 1 ? '♂' : '♀' }}</span>
               </div>
-              <div class="muted" style="font-size:12px">{{ p.ageMonth }}月 · {{ p.breed || p.species }} · 阳光流浪动物救助站</div>
+              <div class="muted" style="font-size:12px">{{ p.ageMonth }}月 · {{ p.breed || p.species }} · {{ p.shelterName || '公益救助站' }}</div>
               <div class="h-foot">
                 <span class="muted" style="font-size:12px">{{ p.personality || '亲人粘人' }}</span>
                 <span class="apply-pill">申请领养</span>
@@ -62,22 +63,40 @@
         <div v-else class="empty-box">未找到匹配的宠物，换个关键词试试</div>
       </template>
 
-      <template v-else>
-        <div class="muted" style="font-size:13px;margin-bottom:12px">共找到 {{ products.length }} 件匹配“{{ lastKw }}”的公益物资</div>
+      <template v-else-if="tab === 'prod'">
+        <div class="muted" style="font-size:13px;margin-bottom:12px">共找到 {{ products.length }} 件匹配“{{ lastKw }}”的商品</div>
         <div v-if="products.length" class="h-grid">
-          <router-link v-for="g in products" :key="g.id" to="/mall" class="card h-card">
+          <router-link v-for="g in products" :key="g.id" :to="`/supplies/${g.id}`" class="card h-card">
             <img :src="g.cover || '/static/prod/food.jpg'" class="h-pic" :alt="g.name" />
             <div class="h-body">
               <span class="tag tag-green">{{ g.category }}</span>
               <div class="h-name" style="margin-top:6px">{{ g.name }}</div>
               <div class="h-foot" style="margin-top:8px">
                 <span class="num" style="color:var(--color-primary);font-weight:800">¥{{ Number(g.price || 0).toFixed(2) }}</span>
-                <span class="muted" style="font-size:12px">前往公益商城 ›</span>
+                <span class="muted" style="font-size:12px">查看商品 ›</span>
               </div>
             </div>
           </router-link>
         </div>
-        <div v-else class="empty-box">未找到匹配的公益物资，换个关键词试试</div>
+        <div v-else class="empty-box">未找到匹配的用品物资，换个关键词试试</div>
+      </template>
+
+      <template v-else>
+        <div class="muted" style="font-size:13px;margin-bottom:12px">共找到 {{ posts.length }} 条匹配“{{ lastKw }}”的动态</div>
+        <div v-if="posts.length" class="h-grid">
+          <router-link v-for="po in posts" :key="po.id" :to="`/community/${po.id}`" class="card h-card">
+            <img v-if="po.cover || (po.images && po.images.length)" :src="po.cover || po.images[0]" class="h-pic" alt="" />
+            <div class="h-body">
+              <span v-if="po.topic" class="tag tag-orange"># {{ po.topic }}</span>
+              <div class="muted" style="font-size:13px;margin-top:6px;line-height:1.5">{{ po.content.slice(0, 60) }}</div>
+              <div class="h-foot" style="margin-top:8px">
+                <span class="muted" style="font-size:12px">{{ po.nickname || '爪友' }}</span>
+                <span class="muted" style="font-size:12px">❤️ {{ po.likeCount }} · 💬 {{ po.commentCount }}</span>
+              </div>
+            </div>
+          </router-link>
+        </div>
+        <div v-else class="empty-box">未找到匹配的动态，换个关键词试试</div>
       </template>
     </template>
   </div>
@@ -95,6 +114,7 @@ const tab = ref('pet')
 const searched = ref(false)
 const pets = ref([])
 const products = ref([])
+const posts = ref([])
 const history = ref(JSON.parse(localStorage.getItem('zz_web_search_hist') || '["橘子","奶糖","宠物粮"]'))
 const hots = ['橘子', '阳光救助站', '幼猫领养', '豆包', '驱虫药', '保暖窝']
 
@@ -116,6 +136,7 @@ async function doSearch(keyword) {
   const res = await http.get('/api/search', { params: { keyword: k } })
   pets.value = res.pets || []
   products.value = res.products || []
+  posts.value = res.posts || []
   searched.value = true
 }
 

@@ -27,13 +27,15 @@ public class RefreshTokenInterceptor implements HandlerInterceptor {
             return true;
         }
         LoginUser u = new LoginUser();
-        u.setUserId(Long.valueOf((String) m.get("userId")));
+        Long userId = Long.valueOf((String) m.get("userId"));
+        u.setUserId(userId);
         u.setRole((String) m.get("role"));
         String sid = (String) m.get("shelterId");
         u.setShelterId(sid == null || sid.isEmpty() ? null : Long.valueOf(sid));
         u.setNickname((String) m.get("nickname"));
         UserHolder.set(u);
         redis.expire(key, SessionKeys.TOKEN_TTL);
+        redis.expire(SessionKeys.USER_TOKENS_PREFIX + userId, SessionKeys.TOKEN_TTL.plusMinutes(5));
         return true;
     }
 

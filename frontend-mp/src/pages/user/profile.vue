@@ -100,6 +100,10 @@
           <span class="m-left">🐾 我的发布</span>
           <span class="muted">›</span>
         </router-link>
+        <router-link to="/pages/pet/favorites" class="menu-row">
+          <span class="m-left">❤️ 我的收藏</span>
+          <span class="muted">›</span>
+        </router-link>
         <router-link to="/pages/supply/orders" class="menu-row">
           <span class="m-left">🛍️ 宠物用品订单</span>
           <span class="muted">›</span>

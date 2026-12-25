@@ -12,6 +12,7 @@ public class AdoptionVO {
     private Long petId;
     private String petName;
     private String petCover;
+    private String shelterName;
     private String applicantNickname;
     private List<ApplicationTimeline> timeline;
 }

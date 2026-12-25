@@ -12,6 +12,7 @@ import com.zhuazhua.module.mall.mapper.FlashActivityMapper;
 import com.zhuazhua.module.mall.mapper.MallOrderMapper;
 import com.zhuazhua.module.mall.mapper.MqConsumeLogMapper;
 import com.zhuazhua.module.mall.service.FlashService;
+import com.zhuazhua.module.mall.service.MallService;
 import com.zhuazhua.module.mall.service.OrderService;
 import com.zhuazhua.module.pet.entity.AdoptionNotice;
 import com.zhuazhua.module.pet.entity.Pet;
@@ -35,6 +36,7 @@ import java.util.function.Supplier;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest
+@org.springframework.test.context.TestPropertySource(properties = {"zhuazhua.sms.mock-code=123456", "zhuazhua.auth.allow-legacy-default-password=true", "zhuazhua.mq.prefix=test.flash."})
 class FlashSaleTests {
     @Autowired CacheClient cache;
     @Autowired StringRedisTemplate redis;
@@ -43,6 +45,7 @@ class FlashSaleTests {
     @Autowired NoticeService noticeService;
     @Autowired AdoptionNoticeMapper noticeMapper;
     @Autowired FlashService flashService;
+    @Autowired MallService mallService;
     @Autowired OrderService orderService;
     @Autowired FlashActivityMapper activityMapper;
     @Autowired MallOrderMapper orderMapper;
@@ -245,6 +248,19 @@ class FlashSaleTests {
             await(() -> orderCount(a.getId()) == 1, 20);
             Thread.sleep(500);
             assertEquals(1, orderCount(a.getId()));
+        } finally {
+            cleanup(a);
+        }
+    }
+
+    @Test
+    void flash_activityIsNotShownAsOngoingWhenRedisWarmupIsMissing() {
+        FlashActivity a = newActivity(5);
+        try {
+            redis.delete(Arrays.asList(FlashService.stockKey(a.getId()), FlashService.usersKey(a.getId()), FlashService.infoKey(a.getId())));
+            assertEquals("NOT_WARMED", mallService.activity(a.getId(), true).getPhase());
+            flashService.warmup(a.getId());
+            assertEquals("ONGOING", mallService.activity(a.getId(), true).getPhase());
         } finally {
             cleanup(a);
         }

@@ -8,6 +8,7 @@ import java.util.List;
 @Data
 public class PetSubmissionForm {
     private String city;
+    private Long shelterId;
     private String name;
     private String species;
     private String breed;
