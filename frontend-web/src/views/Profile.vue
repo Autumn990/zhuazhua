@@ -7,7 +7,10 @@
 
     <div v-else class="profile-grid">
       <aside class="card side-card">
-        <div class="u-big">{{ (userStore.user?.nickname || '爪').slice(0, 1) }}</div>
+        <div class="u-big">
+          <img v-if="userStore.user?.avatar" :src="userStore.user.avatar" class="u-big-img" :alt="userStore.user?.nickname" @error="(e) => e.target.style.display='none'" />
+          <span v-else>{{ (userStore.user?.nickname || '爪').slice(0, 1) }}</span>
+        </div>
         <h2 style="margin:10px 0 4px">{{ userStore.user?.nickname }}</h2>
         <div class="muted" style="font-size:13px">{{ userStore.user?.city || '未设置城市' }} · 积分 <strong class="num">{{ signInfo?.points ?? userStore.user?.points ?? 0 }}</strong></div>
 
@@ -25,14 +28,17 @@
               {{ signInfo?.signedToday ? `今日已签到 · 连续 ${signInfo.continuousDays} 天` : `已连续签到 ${signInfo?.continuousDays || 0} 天` }}
             </div>
           </div>
-          <button class="btn btn-primary btn-sm" :disabled="signInfo?.signedToday" @click="onSign">
-            {{ signInfo?.signedToday ? '已签到' : '去签到 +5' }}
+          <button class="btn btn-primary btn-sm" :disabled="signInfo?.signedToday || signing" @click="onSign">
+            {{ signInfo?.signedToday ? '已签到' : (signing ? '签到中...' : '去签到') }}
           </button>
         </div>
 
         <div class="side-nav">
-          <button v-for="t in tabs" :key="t.k" :class="{ active: tab === t.k }" @click="tab = t.k">
-            {{ t.l }}<span v-if="t.k === 'messages' && unread > 0" class="red-badge">{{ unread }}</span>
+          <button v-for="t in tabs" :key="t.k" :class="{ active: tab === t.k }" @click="switchTab(t.k)">
+            <span>{{ t.l }}</span>
+            <span v-if="t.k === 'messages' && unread > 0" class="red-badge">{{ unread > 99 ? '99+' : unread }}</span>
+            <span v-else-if="t.k === 'adoptions' && unreadByType.ADOPTION > 0" class="red-dot" :title="`有 ${unreadByType.ADOPTION} 条领养/送养新通知`"></span>
+            <span v-else-if="t.k === 'orders' && unreadByType.ORDER > 0" class="red-dot" :title="`有 ${unreadByType.ORDER} 条订单新通知`"></span>
           </button>
           <router-link to="/my-pets" class="side-link">🐾 我的发布</router-link>
           <router-link to="/supplies/orders" class="side-link">🛍️ 宠物用品订单</router-link>
@@ -125,9 +131,15 @@
                   <div class="num" style="color:var(--color-primary);font-weight:700">实付 ¥{{ Number(o.order?.amount || 0).toFixed(2) }}</div>
                 </div>
                 <div style="display:flex;gap:6px;flex-wrap:wrap">
-                  <button v-if="o.statusName === 'WAIT_PAY'" class="btn btn-primary btn-sm" @click="onPayOrder(o.orderNo)">立即支付</button>
-                  <button v-if="o.statusName === 'WAIT_PAY' || o.statusName === 'PENDING_SHIP'" class="btn btn-outline btn-sm" @click="onCancelOrder(o.orderNo)">取消</button>
-                  <button v-if="o.statusName === 'SHIPPED'" class="btn btn-green btn-sm" @click="onConfirm(o.orderNo)">确认收货</button>
+                  <button v-if="o.statusName === 'WAIT_PAY'" class="btn btn-primary btn-sm" :disabled="actingOrderNo === o.orderNo" @click="onPayOrder(o.orderNo)">
+                    {{ actingOrderNo === o.orderNo ? '处理中...' : '立即支付' }}
+                  </button>
+                  <button v-if="o.statusName === 'WAIT_PAY' || o.statusName === 'PENDING_SHIP'" class="btn btn-outline btn-sm" :disabled="actingOrderNo === o.orderNo" @click="onCancelOrder(o.orderNo)">
+                    {{ actingOrderNo === o.orderNo ? '处理中...' : '取消' }}
+                  </button>
+                  <button v-if="o.statusName === 'SHIPPED'" class="btn btn-green btn-sm" :disabled="actingOrderNo === o.orderNo" @click="onConfirm(o.orderNo)">
+                    {{ actingOrderNo === o.orderNo ? '处理中...' : '确认收货' }}
+                  </button>
                 </div>
               </div>
               <div v-if="o.order?.logisticsNo" class="log-strip">🚚 物流信息：{{ o.order.logisticsCompany }} {{ o.order.logisticsNo }}</div>
@@ -149,17 +161,25 @@
             <button class="btn btn-soft btn-sm" @click="onReadAll">全部已读</button>
           </div>
           <div class="msg-cats">
-            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('')">
-              <span class="mc-ic orange">📬</span><small>全部消息</small>
+            <button type="button" class="mc-item" :class="{ active: msgType === '' }" @click="filterMessages('')">
+              <span class="mc-ic orange">📬<span v-if="unread > 0" class="mc-badge">{{ unread > 99 ? '99+' : unread }}</span></span>
+              <small>全部消息</small>
             </button>
-            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('ADOPTION')">
-              <span class="mc-ic green">🐾</span><small>领养通知</small>
+            <button type="button" class="mc-item" :class="{ active: msgType === 'ADOPTION' }" @click="filterMessages('ADOPTION')">
+              <span class="mc-ic green">🐾<span v-if="unreadByType.ADOPTION > 0" class="mc-badge">{{ unreadByType.ADOPTION > 99 ? '99+' : unreadByType.ADOPTION }}</span></span>
+              <small>领养通知</small>
             </button>
-            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('ORDER')">
-              <span class="mc-ic orange">🎁</span><small>订单通知</small>
+            <button type="button" class="mc-item" :class="{ active: msgType === 'ORDER' }" @click="filterMessages('ORDER')">
+              <span class="mc-ic orange">🎁<span v-if="unreadByType.ORDER > 0" class="mc-badge">{{ unreadByType.ORDER > 99 ? '99+' : unreadByType.ORDER }}</span></span>
+              <small>订单通知</small>
             </button>
-            <button type="button" class="mc-item" style="border:none;background:transparent;cursor:pointer" @click="filterMessages('INTERACT')">
-              <span class="mc-ic green">💬</span><small>互动消息</small>
+            <button type="button" class="mc-item" :class="{ active: msgType === 'INTERACT' }" @click="filterMessages('INTERACT')">
+              <span class="mc-ic green">💬<span v-if="unreadByType.INTERACT > 0" class="mc-badge">{{ unreadByType.INTERACT > 99 ? '99+' : unreadByType.INTERACT }}</span></span>
+              <small>互动消息</small>
+            </button>
+            <button type="button" class="mc-item" :class="{ active: msgType === 'SYSTEM' }" @click="filterMessages('SYSTEM')">
+              <span class="mc-ic orange">📢<span v-if="unreadByType.SYSTEM > 0" class="mc-badge">{{ unreadByType.SYSTEM > 99 ? '99+' : unreadByType.SYSTEM }}</span></span>
+              <small>系统通知</small>
             </button>
           </div>
           <div v-if="messages.length" class="row-list">
@@ -194,8 +214,8 @@
           <div class="sign-hero">
             <div class="big-days">已连续签到 <span class="num">{{ signInfo?.continuousDays || 0 }}</span> 天</div>
             <div class="muted" style="font-size:13px;margin-bottom:14px">当前积分：<strong class="num">{{ signInfo?.points || 0 }}</strong> · 坚持签到助力流浪动物公益能量</div>
-            <button class="btn btn-primary" :disabled="signInfo?.signedToday" @click="onSign">
-              {{ signInfo?.signedToday ? '✓ 今日已签到' : '今日立即签到 · 领积分' }}
+            <button class="btn btn-primary" :disabled="signInfo?.signedToday || signing" @click="onSign">
+              {{ signInfo?.signedToday ? '✓ 今日已签到' : (signing ? '签到中...' : '今日立即签到 · 领积分') }}
             </button>
             <div class="milestones">
               <div v-for="m in [3, 7, 14, 21]" :key="m" class="ms-item" :class="{ done: (signInfo?.continuousDays || 0) >= m }">
@@ -239,10 +259,47 @@
           <div v-else class="empty-box">还没有收藏任何毛孩子，去领养大厅逛逛吧</div>
         </template>
 
+        <!-- 收货地址簿 -->
+        <template v-else-if="tab === 'addresses'">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px">
+            <h3 style="margin:0">收货地址簿</h3>
+            <button class="btn btn-primary btn-sm" @click="openAddrModal()">+ 新增收货地址</button>
+          </div>
+          <div v-if="addresses.length" class="row-list">
+            <div v-for="a in addresses" :key="a.id" class="item-box">
+              <div class="item-top">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <strong style="font-size:15px">{{ a.receiver }}</strong>
+                  <span class="muted num" style="font-size:13px">{{ a.receiverPhone }}</span>
+                  <span v-if="a.isDefault === 1" class="tag tag-green">默认地址</span>
+                  <span v-if="a.tag" class="tag tag-orange">{{ a.tag }}</span>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <button v-if="a.isDefault !== 1" class="btn btn-soft btn-sm" @click="onSetDefaultAddr(a)">设为默认</button>
+                  <button class="btn btn-outline btn-sm" @click="openAddrModal(a)">编辑</button>
+                  <button class="btn btn-outline btn-sm" style="color:var(--color-danger)" @click="onDeleteAddr(a)">删除</button>
+                </div>
+              </div>
+              <div class="secondary" style="font-size:13px;line-height:1.6">{{ a.address }}</div>
+            </div>
+          </div>
+          <div v-else class="empty-box">暂无保存的收货地址，抢购和购买宠物用品前可提前填写</div>
+        </template>
+
         <!-- 资料编辑 -->
         <template v-else>
           <h3 style="margin-top:0">编辑个人资料</h3>
           <div style="max-width:460px;display:flex;flex-direction:column;gap:12px">
+            <div style="display:flex;align-items:center;gap:14px">
+              <div class="u-big" style="margin:0;width:56px;height:56px;font-size:22px">
+                <img v-if="pForm.avatar" :src="pForm.avatar" class="u-big-img" alt="头像" @error="(e) => e.target.style.display='none'" />
+                <span v-else>{{ (pForm.nickname || '爪').slice(0, 1) }}</span>
+              </div>
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;display:inline-flex;align-items:center">
+                <input type="file" accept="image/*" hidden :disabled="avatarUploading" @change="onPickAvatar" />
+                {{ avatarUploading ? '上传中...' : '更换头像' }}
+              </label>
+            </div>
             <label>昵称<input v-model="pForm.nickname" class="input" maxlength="20" /></label>
             <label>所在城市
               <select v-model="pForm.city" class="select">
@@ -260,7 +317,9 @@
                 <span class="tag tag-green">已保护</span>
               </span>
             </label>
-            <button class="btn btn-primary" style="align-self:flex-start" @click="onSaveProfile">保存资料</button>
+            <button class="btn btn-primary" style="align-self:flex-start" :disabled="profileSaving" @click="onSaveProfile">
+              {{ profileSaving ? '保存中...' : '保存资料' }}
+            </button>
           </div>
 
           <div class="pwd-card">
@@ -276,6 +335,38 @@
           </div>
         </template>
       </section>
+    </div>
+
+    <div v-if="addrModalOpen" class="modal-mask" @click.self="addrModalOpen = false">
+      <div class="modal-box" style="max-width:460px">
+        <h3 style="margin-top:0">{{ addrForm.id ? '编辑收货地址' : '新增收货地址' }}</h3>
+        <div style="display:flex;flex-direction:column;gap:12px">
+          <label>收货人<input v-model="addrForm.receiver" class="input" maxlength="32" placeholder="收货人姓名" /></label>
+          <label>手机号<input v-model="addrForm.receiverPhone" class="input" maxlength="11" placeholder="11 位手机号" /></label>
+          <label>详细地址<textarea v-model="addrForm.address" class="textarea" rows="3" maxlength="128" placeholder="省市区、街道、小区楼栋及门牌号"></textarea></label>
+          <div>
+            <div class="muted" style="font-size:12px;margin-bottom:6px">标签（可选）</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button
+                v-for="tg in ['家','公司','学校','救助点']"
+                :key="tg"
+                type="button"
+                class="ord-tab"
+                :class="{ active: addrForm.tag === tg }"
+                @click="addrForm.tag = addrForm.tag === tg ? '' : tg"
+              >{{ tg }}</button>
+            </div>
+          </div>
+          <label style="flex-direction:row;align-items:center;gap:6px;cursor:pointer">
+            <input v-model="addrForm.isDefault" type="checkbox" :true-value="1" :false-value="0" />
+            <span>设为默认收货地址</span>
+          </label>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
+          <button class="btn btn-outline btn-sm" @click="addrModalOpen = false">取消</button>
+          <button class="btn btn-primary btn-sm" :disabled="addrSaving" @click="onSaveAddr">{{ addrSaving ? '保存中...' : '保存' }}</button>
+        </div>
+      </div>
     </div>
 
     <div v-if="noticeOpen" class="modal-mask" @click.self="noticeOpen = false">
@@ -295,16 +386,18 @@ import http, { toast } from '@/api/http'
 import { useUserStore } from '@/stores/user'
 import { ALL_CITIES, CITY_GROUPS, normalizeCity } from '@/utils/cities'
 import { syncCityFromUser } from '@/utils/city'
+import { useModalBehavior } from '@/utils/modal'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const tabKeys = ['adoptions', 'favorites', 'orders', 'messages', 'sign', 'edit']
+const tabKeys = ['adoptions', 'favorites', 'orders', 'addresses', 'messages', 'sign', 'edit']
 const tab = ref(tabKeys.includes(route.query.tab) ? route.query.tab : 'adoptions')
 const tabs = [
   { k: 'adoptions', l: '🐾 领养申请' },
   { k: 'favorites', l: '❤️ 我的收藏' },
   { k: 'orders', l: '📋 公益订单' },
+  { k: 'addresses', l: '📍 收货地址' },
   { k: 'messages', l: '💬 消息中心' },
   { k: 'sign', l: '📅 每日签到' },
   { k: 'edit', l: '✏️ 资料编辑' },
@@ -329,21 +422,34 @@ const msgTotal = ref(0)
 const msgPages = computed(() => Math.max(1, Math.ceil(msgTotal.value / msgSize)))
 const adoptions = ref([])
 const favorites = ref([])
+const addresses = ref([])
+const addrModalOpen = ref(false)
+const addrSaving = ref(false)
+const addrForm = reactive({ id: null, receiver: '', receiverPhone: '', address: '', tag: '', isDefault: 0 })
 const timelines = reactive({})
 const msgType = ref('')
 const orders = ref([])
 const messages = ref([])
-const unread = ref(0)
+const unread = computed(() => userStore.unreadCount)
+const unreadByType = computed(() => userStore.unreadByType)
 const signInfo = ref(null)
 const notice = ref(null)
 const noticeOpen = ref(false)
 const phone = ref('')
 const counts = reactive({ following: 0, posts: 0, followers: 0 })
-const pForm = reactive({ nickname: '', city: '', bio: '' })
+const pForm = reactive({ nickname: '', city: '', bio: '', avatar: '' })
 const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 const pwdSaving = ref(false)
+const profileSaving = ref(false)
+const avatarUploading = ref(false)
+const signing = ref(false)
+const actingOrderNo = ref('')
+const loadedTabs = reactive({})
 const uid = computed(() => userStore.user?.userId)
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
+
+useModalBehavior(addrModalOpen, () => { if (!addrSaving.value) addrModalOpen.value = false })
+useModalBehavior(noticeOpen, () => { noticeOpen.value = false })
 
 // 签到日历
 const now = new Date()
@@ -363,13 +469,12 @@ async function loadOrders(p = orderPage.value) {
 }
 async function loadMessages(p = msgPage.value) {
   msgPage.value = p
-  const [ms, ur] = await Promise.all([
+  const [ms] = await Promise.all([
     http.get('/api/messages', { params: { type: msgType.value || undefined, page: msgPage.value, size: msgSize } }),
-    http.get('/api/messages/unread-count'),
+    userStore.fetchUnread(),
   ])
   messages.value = ms.list || []
   msgTotal.value = ms.total || 0
-  unread.value = ur.count || 0
 }
 
 function filterMessages(t) {
@@ -386,25 +491,121 @@ async function toggleTimeline(appId) {
   timelines[appId] = detail.timeline || []
 }
 
+function switchTab(k) {
+  tab.value = k
+  router.replace({ query: { ...route.query, tab: k } })
+  ensureTabLoaded(k)
+}
+
+async function ensureTabLoaded(k) {
+  if (!userStore.isLoggedIn || loadedTabs[k]) return
+  loadedTabs[k] = true
+  if (k === 'adoptions') {
+    adoptions.value = (await http.get('/api/adoptions/mine').catch(() => [])) || []
+  } else if (k === 'favorites') {
+    favorites.value = (await http.get('/api/pets/favorites').catch(() => [])) || []
+  } else if (k === 'orders') {
+    await loadOrders(1)
+  } else if (k === 'addresses') {
+    await loadAddresses()
+  } else if (k === 'messages') {
+    await loadMessages(1)
+  } else if (k === 'sign') {
+    signInfo.value = await http.get('/api/user/sign/info').catch(() => null)
+  }
+}
+
 async function loadAll() {
   if (!userStore.isLoggedIn) return
   const me = await userStore.fetchMe()
   phone.value = me?.phone || ''
-  Object.assign(pForm, { nickname: me.nickname || '', city: normalizeCity(me.city) || '', bio: me.bio || '' })
+  Object.assign(pForm, {
+    nickname: me.nickname || '',
+    city: normalizeCity(me.city) || '',
+    bio: me.bio || '',
+    avatar: me.avatar || '',
+  })
   syncCityFromUser(me)
-  const [si, ad, fv, hm] = await Promise.all([
+  const [si, hm] = await Promise.all([
     http.get('/api/user/sign/info').catch(() => null),
-    http.get('/api/adoptions/mine').catch(() => []),
-    http.get('/api/pets/favorites').catch(() => []),
     http.get(`/api/users/${me.id}/home`).catch(() => null),
+    userStore.fetchUnread().catch(() => null),
   ])
   signInfo.value = si
-  adoptions.value = ad || []
-  favorites.value = fv || []
+  loadedTabs.sign = true
   counts.following = hm?.followingCount || 0
   counts.posts = hm?.postCount || 0
   counts.followers = hm?.followerCount || 0
-  await Promise.all([loadOrders(), loadMessages()])
+  await ensureTabLoaded(tab.value)
+}
+
+async function loadAddresses() {
+  try {
+    addresses.value = (await http.get('/api/addresses')) || []
+  } catch { /* ignore */ }
+}
+
+function openAddrModal(row = null) {
+  if (row) {
+    Object.assign(addrForm, {
+      id: row.id,
+      receiver: row.receiver || '',
+      receiverPhone: row.receiverPhone || '',
+      address: row.address || '',
+      tag: row.tag || '',
+      isDefault: row.isDefault === 1 ? 1 : 0,
+    })
+  } else {
+    Object.assign(addrForm, {
+      id: null,
+      receiver: '',
+      receiverPhone: '',
+      address: '',
+      tag: '',
+      isDefault: addresses.value.length === 0 ? 1 : 0,
+    })
+  }
+  addrModalOpen.value = true
+}
+
+async function onSaveAddr() {
+  if (!addrForm.receiver.trim()) return toast('请填写收货人姓名')
+  if (!/^1[3-9]\d{9}$/.test(addrForm.receiverPhone.trim())) return toast('请填写正确的 11 位手机号')
+  if (!addrForm.address.trim()) return toast('请填写收货地址')
+  addrSaving.value = true
+  try {
+    const payload = {
+      receiver: addrForm.receiver.trim(),
+      receiverPhone: addrForm.receiverPhone.trim(),
+      address: addrForm.address.trim(),
+      tag: addrForm.tag || null,
+      isDefault: addrForm.isDefault,
+    }
+    if (addrForm.id) {
+      await http.put(`/api/addresses/${addrForm.id}`, payload)
+      toast('地址已更新')
+    } else {
+      await http.post('/api/addresses', payload)
+      toast('地址已添加')
+    }
+    addrModalOpen.value = false
+    await loadAddresses()
+  } finally {
+    addrSaving.value = false
+  }
+}
+
+async function onSetDefaultAddr(a) {
+  await http.post(`/api/addresses/${a.id}/default`)
+  toast('已设为默认地址')
+  await loadAddresses()
+}
+
+async function onDeleteAddr(a) {
+  if (!window.confirm(`确认删除「${a.receiver}」的收货地址吗？`)) return
+  await http.delete(`/api/addresses/${a.id}`)
+  toast('已删除')
+  await loadAddresses()
 }
 
 function switchOrderStatus(v) {
@@ -413,41 +614,66 @@ function switchOrderStatus(v) {
 }
 
 async function onSign() {
-  signInfo.value = await http.post('/api/user/sign')
-  try { await userStore.fetchMe() } catch { /* ignore */ }
-  toast(`签到成功！获得 ${signInfo.value.pointsGain} 积分`)
+  if (signing.value || signInfo.value?.signedToday) return
+  signing.value = true
+  try {
+    signInfo.value = await http.post('/api/user/sign')
+    try { await userStore.fetchMe() } catch { /* ignore */ }
+    toast(`签到成功！获得 ${signInfo.value.pointsGain} 积分`)
+  } finally {
+    signing.value = false
+  }
 }
 
 async function onCancelAdoption(id) {
+  if (!window.confirm('确认撤回本次领养申请吗？')) return
   await http.post(`/api/adoptions/${id}/cancel`)
   toast('已撤回申请，宠物已恢复待领养')
   adoptions.value = await http.get('/api/adoptions/mine')
 }
 
 async function onPayOrder(orderNo) {
-  await http.post(`/api/orders/${orderNo}/pay`)
-  toast('支付成功，等待救助站发货')
-  loadOrders()
+  if (actingOrderNo.value) return
+  actingOrderNo.value = orderNo
+  try {
+    await http.post(`/api/orders/${orderNo}/pay`)
+    toast('支付成功，等待救助站发货')
+    await loadOrders()
+  } finally {
+    actingOrderNo.value = ''
+  }
 }
 
 async function onCancelOrder(orderNo) {
+  if (actingOrderNo.value) return
   if (!window.confirm('确认取消该公益订单吗？')) return
-  await http.post(`/api/orders/${orderNo}/cancel`)
-  toast('订单已取消，库存已退回')
-  loadOrders()
+  actingOrderNo.value = orderNo
+  try {
+    await http.post(`/api/orders/${orderNo}/cancel`)
+    toast('订单已取消，库存已退回')
+    await loadOrders()
+  } finally {
+    actingOrderNo.value = ''
+  }
 }
 
 async function onConfirm(orderNo) {
-  await http.post(`/api/orders/${orderNo}/confirm`)
-  toast('已确认收货')
-  loadOrders()
+  if (actingOrderNo.value) return
+  actingOrderNo.value = orderNo
+  try {
+    await http.post(`/api/orders/${orderNo}/confirm`)
+    toast('已确认收货')
+    await loadOrders()
+  } finally {
+    actingOrderNo.value = ''
+  }
 }
 
 async function onReadOne(m) {
   if (m.isRead) return
   await http.post(`/api/messages/${m.id}/read`)
   m.isRead = 1
-  unread.value = Math.max(0, unread.value - 1)
+  await userStore.fetchUnread()
 }
 
 async function onReadAll() {
@@ -456,13 +682,39 @@ async function onReadAll() {
   loadMessages()
 }
 
+async function onPickAvatar(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.type && !file.type.startsWith('image/')) return toast('仅支持图片文件')
+  if (file.size > 5 * 1024 * 1024) return toast('图片不能超过 5MB')
+  avatarUploading.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', file)
+    pForm.avatar = await http.post('/api/upload', fd)
+  } finally {
+    avatarUploading.value = false
+  }
+}
+
 async function onSaveProfile() {
+  if (profileSaving.value) return
   if (!pForm.nickname || !pForm.nickname.trim()) return toast('昵称不能为空白')
-  await http.put('/api/user/me', pForm)
-  await userStore.fetchMe()
-  syncCityFromUser({ city: pForm.city })
-  toast('资料已更新')
-  loadAll()
+  profileSaving.value = true
+  try {
+    await http.put('/api/user/me', {
+      nickname: pForm.nickname.trim(),
+      city: pForm.city,
+      bio: pForm.bio,
+      avatar: pForm.avatar || '',
+    })
+    await userStore.fetchMe()
+    syncCityFromUser({ city: pForm.city })
+    toast('资料已更新')
+  } finally {
+    profileSaving.value = false
+  }
 }
 
 async function onChangePassword() {
@@ -506,7 +758,10 @@ async function onLogout() {
 }
 
 watch(() => route.query.tab, (t) => {
-  if (tabKeys.includes(t)) tab.value = t
+  if (tabKeys.includes(t) && t !== tab.value) {
+    tab.value = t
+    ensureTabLoaded(t)
+  }
 })
 onMounted(loadAll)
 </script>
@@ -516,8 +771,9 @@ onMounted(loadAll)
 .side-card { padding: 22px 18px; text-align: center; }
 .u-big {
   width: 68px; height: 68px; border-radius: 50%; margin: 0 auto; background: var(--color-primary-soft);
-  color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700;
+  color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-size: 28px; font-weight: 700; overflow: hidden;
 }
+.u-big-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .side-stats {
   display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-top: 14px; padding: 12px 0;
   border-top: 1px solid var(--color-border-default); border-bottom: 1px solid var(--color-border-default);
@@ -538,10 +794,14 @@ onMounted(loadAll)
 .side-nav button:hover, .side-link:hover { background: var(--color-bg-subtle); color: var(--color-text-primary); }
 .side-nav button.active { background: var(--color-brand-green); color: #fff; font-weight: 600; }
 .side-nav button.active .red-badge { background: #fff; color: var(--color-danger); }
+.side-nav button.active .red-dot { box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85); }
 .side-nav button.danger { color: var(--color-danger); margin-top: 8px; }
 .red-badge {
   margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--color-danger);
   color: #fff; font-size: 11px; display: inline-flex; align-items: center; justify-content: center;
+}
+.red-dot {
+  margin-left: auto; width: 8px; height: 8px; border-radius: 50%; background: var(--color-danger); flex-shrink: 0;
 }
 .main-panel { padding: 24px; min-height: 420px; }
 .main-panel h3 { margin-top: 0; }
@@ -578,9 +838,21 @@ onMounted(loadAll)
 .log-strip { margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--color-brand-green-soft); color: var(--color-brand-green); font-size: 12px; }
 
 /* 消息 */
-.msg-cats { display: grid; grid-template-columns: repeat(4, 1fr); text-align: center; padding: 14px 8px; margin-bottom: 12px; }
-.mc-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text-secondary); }
+.msg-cats { display: grid; grid-template-columns: repeat(5, 1fr); text-align: center; padding: 14px 4px; margin-bottom: 12px; gap: 4px; }
+.mc-item {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--color-text-secondary);
+  border: none; background: transparent; cursor: pointer; padding: 8px 4px; border-radius: var(--radius-md);
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.mc-item:hover { background: var(--color-bg-subtle); }
+.mc-item.active { background: var(--color-primary-soft); color: var(--color-primary); font-weight: 600; }
 .mc-ic, .m-ic { width: 42px; height: 42px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 19px; flex-shrink: 0; }
+.mc-ic { position: relative; }
+.mc-badge {
+  position: absolute; top: -4px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 999px; background: var(--color-danger); color: #fff; font-size: 10px;
+  line-height: 15px; font-weight: 700; text-align: center; border: 1.5px solid #fff;
+}
 .m-ic { width: 38px; height: 38px; font-size: 18px; }
 .mc-ic.orange, .m-ic.orange { background: #FCE9D7; }
 .mc-ic.green, .m-ic.green { background: #EAF2EC; }

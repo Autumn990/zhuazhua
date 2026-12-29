@@ -9,6 +9,8 @@
         v-model="content"
         type="textarea"
         :rows="12"
+        maxlength="10000"
+        show-word-limit
         placeholder="请输入领养须知正文（支持换行）"
       />
       <div style="margin-top: 14px; display: flex; align-items: center; gap: 12px">
@@ -44,11 +46,13 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
 
 const history = ref([])
 const content = ref('')
+const savedContent = ref('')
 const saving = ref(false)
 
 const currentVersion = computed(() => history.value.find((h) => h.status === 1)?.versionNo || 0)
@@ -57,8 +61,23 @@ const fmtTime = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 async function load() {
   history.value = await http.get('/admin/notice')
   const cur = history.value.find((h) => h.status === 1)
-  if (cur && !content.value) content.value = cur.content
+  if (cur && !content.value) {
+    content.value = cur.content
+    savedContent.value = cur.content
+  }
 }
+
+onBeforeRouteLeave(async () => {
+  if (saving.value || content.value === savedContent.value) return true
+  try {
+    await ElMessageBox.confirm('当前领养须知草稿尚未发布，确认离开吗？', '离开提醒', {
+      confirmButtonText: '离开', cancelButtonText: '继续编辑', type: 'warning',
+    })
+    return true
+  } catch {
+    return false
+  }
+})
 
 async function onPublish() {
   if (!content.value.trim()) return ElMessage.warning('请输入须知内容')
@@ -66,6 +85,7 @@ async function onPublish() {
   saving.value = true
   try {
     await http.post('/admin/notice/publish', { content: content.value.trim() })
+    savedContent.value = content.value
     ElMessage.success('新版领养须知已发布，缓存已删除')
     await load()
   } finally {

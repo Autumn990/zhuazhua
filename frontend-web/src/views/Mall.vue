@@ -18,12 +18,17 @@
       </button>
     </div>
 
-    <div v-if="filtered.length" class="act-grid">
+    <div v-if="loading" class="empty-box">正在加载公益抢购活动...</div>
+    <div v-else-if="loadError" class="empty-box">
+      <div style="margin-bottom:10px">{{ loadError }}</div>
+      <button class="btn btn-primary btn-sm" @click="loadActivities">重新加载</button>
+    </div>
+    <div v-else-if="filtered.length" class="act-grid">
       <router-link v-for="a in filtered" :key="a.id" :to="`/mall/activities/${a.id}`" class="card act-card">
         <div class="act-cover">
           <span class="limit-badge">每人限购 {{ a.limitPerUser }} 份</span>
           <span class="cover-phase" :class="livePhase(a)">{{ phaseText(a) }}</span>
-          <img :src="a.cover || '/static/prod/food.jpg'" :alt="a.title" class="cover-img" />
+          <img :src="a.cover || '/static/prod/food.jpg'" :alt="a.title" class="cover-img" loading="lazy" @error="onImgErr" />
         </div>
         <div class="act-body">
           <div class="act-head">
@@ -57,7 +62,16 @@ import { formatRemain, useNow } from '@/utils/countdown'
 
 const activities = ref([])
 const cat = ref('全部物资')
+const loading = ref(false)
+const loadError = ref('')
 const now = useNow()
+
+function onImgErr(e) {
+  if (e.target && !e.target.dataset.fb) {
+    e.target.dataset.fb = '1'
+    e.target.src = '/static/prod/food.jpg'
+  }
+}
 
 const PHASE_ORDER = { NOT_STARTED: 0, ONGOING: 1, NOT_WARMED: 2, SOLD_OUT: 3, ENDED: 4, CLOSED: 5 }
 const PHASE_TEXT = { NOT_STARTED: '待开始', ONGOING: '进行中', NOT_WARMED: '暂不可抢', SOLD_OUT: '已售罄', ENDED: '已结束', CLOSED: '已关闭' }
@@ -104,7 +118,19 @@ const waitCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'NO
 const liveCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'ONGOING').length)
 const pct = (a) => (!a.totalStock ? 0 : Math.min(100, Math.round(((a.totalStock - a.remainStock) / a.totalStock) * 100)))
 
-onMounted(async () => { activities.value = (await http.get('/api/mall/activities')) || [] })
+async function loadActivities() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    activities.value = (await http.get('/api/mall/activities')) || []
+  } catch (err) {
+    loadError.value = err?.message || '活动列表加载失败，请稍后重试'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadActivities)
 </script>
 
 <style scoped>

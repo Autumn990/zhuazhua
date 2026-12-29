@@ -28,13 +28,15 @@
       </div>
       <div class="f-item"><label>领养原因</label><textarea v-model="form.reason" class="mp-textarea" rows="4" placeholder="介绍一下您的养宠规划"></textarea></div>
       <label class="agree-row"><input v-model="form.familyAgree" type="checkbox" /> 同住家人已同意领养，并愿意接受救助站回访</label>
-      <button class="mp-btn mp-btn-primary" style="margin-top:8px" @click="submit">提交申请</button>
+      <button class="mp-btn mp-btn-primary" style="margin-top:8px" :disabled="submitting" @click="submit">
+        {{ submitting ? '提交中...' : '提交申请' }}
+      </button>
     </div>
   </div>
 </template>
 
 <script setup>
-import { reactive } from 'vue'
+import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { getUser, toast } from '@/utils/request'
 import { ALL_CITIES, CITY_GROUPS, normalizeCity } from '@/utils/cities'
@@ -43,6 +45,7 @@ const route = useRoute()
 const router = useRouter()
 const petId = Number(route.query.petId || 0)
 const petName = route.query.name || ''
+const submitting = ref(false)
 const userCity = normalizeCity(getUser()?.city)
 const isPlainPhone = (v) => /^1[3-9]\d{9}$/.test(String(v || '').trim())
 const form = reactive({
@@ -52,11 +55,18 @@ const form = reactive({
 })
 
 async function submit() {
+  if (submitting.value) return
   if (!form.realName || !form.phone || !form.city || !form.reason) return toast('请填写完整申请信息')
+  if (!isPlainPhone(form.phone)) return toast('请填写正确的 11 位手机号')
   if (!form.familyAgree) return toast('请确认家人同意领养')
-  await http.post('/api/adoptions', { ...form, familyAgree: form.familyAgree ? 1 : 0, petId })
-  toast('申请已提交')
-  router.replace('/pages/adoption/progress')
+  submitting.value = true
+  try {
+    await http.post('/api/adoptions', { ...form, familyAgree: form.familyAgree ? 1 : 0, petId })
+    toast('申请已提交')
+    router.replace('/pages/adoption/progress')
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 

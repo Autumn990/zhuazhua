@@ -4,6 +4,8 @@ import com.zhuazhua.common.PageResult;
 import com.zhuazhua.common.Result;
 import com.zhuazhua.module.pet.dto.AdoptionVO;
 import com.zhuazhua.module.pet.service.AdoptionService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import com.zhuazhua.security.UserHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -13,6 +15,7 @@ import javax.annotation.Resource;
 import java.util.Map;
 
 @Tag(name = "后台-领养审核")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/adoptions")
 public class AdminAdoptionController {

@@ -61,10 +61,10 @@
             <div class="quick-tags">
               <span v-for="t in quickReasons" :key="t" class="q-tag" @click="rejectReason = t">{{ t }}</span>
             </div>
-            <el-button class="btn-orange" style="width: 100%; margin-top: 14px" size="large" @click="onApprove">
+            <el-button class="btn-orange" style="width: 100%; margin-top: 14px" size="large" :loading="submitting" @click="onApprove">
               ✓ 通过申请（宠物 → 已领养）
             </el-button>
-            <el-button type="danger" style="width: 100%; margin: 10px 0 0" size="large" @click="onReject">
+            <el-button type="danger" style="width: 100%; margin: 10px 0 0" size="large" :loading="submitting" @click="onReject">
               ✕ 驳回申请（宠物 → 待领养）
             </el-button>
           </template>
@@ -103,6 +103,7 @@ import { useAuthStore } from '@/stores/auth'
 const route = useRoute()
 const auth = useAuthStore()
 const loading = ref(false)
+const submitting = ref(false)
 const detail = ref(null)
 const plainPhone = ref('')
 const app = computed(() => detail.value?.application)
@@ -123,17 +124,31 @@ async function revealPhone() {
 }
 
 async function onApprove() {
+  if (submitting.value) return
   await ElMessageBox.confirm('确认通过该领养申请？通过后宠物状态将变更为「已领养」。', '审核确认')
-  await http.post(`/admin/adoptions/${route.params.id}/approve`)
-  ElMessage.success('已通过审核')
-  load()
+  submitting.value = true
+  try {
+    await http.post(`/admin/adoptions/${route.params.id}/approve`)
+    ElMessage.success('已通过审核')
+    window.dispatchEvent(new Event('admin-pending-changed'))
+    load()
+  } finally {
+    submitting.value = false
+  }
 }
 
 async function onReject() {
+  if (submitting.value) return
   if (!rejectReason.value.trim()) return ElMessage.warning('请先填写或点击快捷驳回原因')
-  await http.post(`/admin/adoptions/${route.params.id}/reject`, { reason: rejectReason.value.trim() })
-  ElMessage.success('已驳回申请，宠物已恢复待领养')
-  load()
+  submitting.value = true
+  try {
+    await http.post(`/admin/adoptions/${route.params.id}/reject`, { reason: rejectReason.value.trim() })
+    ElMessage.success('已驳回申请，宠物已恢复待领养')
+    window.dispatchEvent(new Event('admin-pending-changed'))
+    load()
+  } finally {
+    submitting.value = false
+  }
 }
 
 onMounted(load)

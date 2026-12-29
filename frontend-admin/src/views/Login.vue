@@ -59,8 +59,9 @@ async function onSubmit() {
   if (!form.username || !form.password) return ElMessage.warning('请填写用户名和密码')
   loading.value = true
   try {
-    const data = await http.post('/api/auth/login-password', form)
+    const data = await http.post('/api/auth/login-password', form, { silent: true })
     if (data.role !== 'SHELTER_ADMIN' && data.role !== 'PLATFORM_ADMIN') {
+      await http.post('/api/auth/logout', null, { headers: { Authorization: data.token }, silent: true }).catch(() => {})
       throw new Error('该账号不是管理员，请使用管理员账号登录')
     }
     auth.token = data.token

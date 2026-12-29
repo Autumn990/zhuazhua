@@ -4,12 +4,19 @@ let toastFn = (m) => console.warn(m)
 export function registerToast(fn) { toastFn = fn }
 export function toast(msg) { toastFn(msg) }
 
-function clearAndRedirectLogin() {
+let redirecting401 = false
+
+function clearAndRedirectLogin(silent = false) {
   localStorage.removeItem('zz_web_token')
   localStorage.removeItem('zz_web_user')
+  window.dispatchEvent(new Event('web-auth-expired'))
+  if (silent || redirecting401) return
+  redirecting401 = true
   toast('请先登录后再操作')
   if (location.pathname !== '/login') {
     location.href = `/login?redirect=${encodeURIComponent(location.pathname + location.search)}`
+  } else {
+    redirecting401 = false
   }
 }
 
@@ -27,26 +34,28 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (resp) => {
     const res = resp.data
+    const silent = Boolean(resp.config?.silent)
     if (res && typeof res.code === 'number') {
       if (res.code === 200) return res.data
       if (res.code === 401) {
-        clearAndRedirectLogin()
+        clearAndRedirectLogin(silent)
         return Promise.reject(new Error(res.message || '未登录'))
       }
       if (res.code === 403) {
-        toast(res.message || '无权访问')
+        if (!silent) toast(res.message || '无权访问')
         return Promise.reject(new Error(res.message || '无权访问'))
       }
-      toast(res.message || '请求失败')
+      if (!silent) toast(res.message || '请求失败')
       return Promise.reject(new Error(res.message || '请求失败'))
     }
     return res
   },
   (err) => {
+    const silent = Boolean(err.config?.silent)
     const status = err.response?.status
     if (status === 401) {
-      clearAndRedirectLogin()
-    } else {
+      clearAndRedirectLogin(silent)
+    } else if (!silent) {
       toast(err.response?.data?.message || err.message || '网络异常')
     }
     return Promise.reject(err)

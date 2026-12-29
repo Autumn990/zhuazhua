@@ -1,8 +1,13 @@
 <template>
-  <div v-if="pet" class="detail-wrap">
-    <div class="hero-full">
-      <img :src="pet.cover || '/static/pet/orange.jpg'" class="hero-img" :alt="pet.name" />
-      <span class="pic-count">1 / 1</span>
+  <div v-if="loading" class="empty">加载中...</div>
+  <div v-else-if="loadError" class="empty">
+    <div>{{ loadError }}</div>
+    <button class="mp-btn mp-btn-primary mp-btn-sm" style="margin-top:10px" @click="load">重试</button>
+  </div>
+  <div v-else-if="pet" class="detail-wrap">
+    <div class="hero-full" @click="nextImg">
+      <img :src="gallery[idx]" class="hero-img" :alt="pet.name" @error="onImgErr" />
+      <span class="pic-count">{{ idx + 1 }} / {{ gallery.length }}</span>
     </div>
 
     <div class="detail-body">
@@ -67,7 +72,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { getToken, toast } from '@/utils/request'
 
@@ -75,17 +80,61 @@ const route = useRoute()
 const router = useRouter()
 const pet = ref(null)
 const faved = ref(false)
+const favLoading = ref(false)
+const loading = ref(true)
+const loadError = ref('')
+const idx = ref(0)
 
-onMounted(async () => {
-  pet.value = await http.get(`/api/pets/${route.query.id}`)
-  faved.value = !!pet.value?.favorited
+const gallery = computed(() => {
+  const list = []
+  if (pet.value?.cover) list.push(pet.value.cover)
+  try {
+    const raw = pet.value?.imagesJson
+    const arr = Array.isArray(raw) ? raw : (raw ? JSON.parse(raw) : [])
+    arr.forEach((u) => { if (u && !list.includes(u)) list.push(u) })
+  } catch { /* ignore */ }
+  return list.length ? list : ['/static/pet/orange.jpg']
 })
+
+function nextImg() {
+  if (gallery.value.length > 1) idx.value = (idx.value + 1) % gallery.value.length
+}
+
+function onImgErr(e) {
+  if (e.target && !e.target.dataset.fb) {
+    e.target.dataset.fb = '1'
+    e.target.src = '/static/pet/orange.jpg'
+  }
+}
+
+async function load() {
+  loading.value = true
+  loadError.value = ''
+  try {
+    pet.value = await http.get(`/api/pets/${route.query.id}`)
+    idx.value = 0
+    faved.value = !!pet.value?.favorited
+  } catch (err) {
+    pet.value = null
+    loadError.value = err?.message || '宠物详情加载失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
 
 async function toggleFav() {
   if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
-  const res = await http.post(`/api/pets/${pet.value.id}/favorite`)
-  faved.value = res.favorited
-  toast(res.favorited ? '已加入收藏' : '已取消收藏')
+  if (favLoading.value) return
+  favLoading.value = true
+  try {
+    const res = await http.post(`/api/pets/${pet.value.id}/favorite`)
+    faved.value = res.favorited
+    toast(res.favorited ? '已加入收藏' : '已取消收藏')
+  } finally {
+    favLoading.value = false
+  }
 }
 </script>
 

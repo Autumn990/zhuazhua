@@ -41,11 +41,15 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ALL_CITIES, CITY_GROUPS, normalizeCity } from '@/utils/cities'
 
 const props = defineProps({ city: { type: String, default: '' } })
 const emit = defineEmits(['select', 'close'])
+
+const onKey = (e) => { if (e.key === 'Escape') emit('close') }
+onMounted(() => { document.body.style.overflow = 'hidden'; window.addEventListener('keydown', onKey) })
+onUnmounted(() => { document.body.style.overflow = ''; window.removeEventListener('keydown', onKey) })
 
 const kw = ref('')
 const total = ALL_CITIES.length

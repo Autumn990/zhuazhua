@@ -23,7 +23,7 @@
     <div v-if="pets.length" class="pet-4col">
       <router-link v-for="p in pets.slice(0, 4)" :key="p.id" :to="`/pets/${p.id}`" class="card pet-mini">
         <div class="pm-top">
-          <img :src="p.cover || '/static/pet/orange.jpg'" class="pm-img" :alt="p.name" />
+          <img :src="p.cover || '/static/pet/orange.jpg'" class="pm-img" :alt="p.name" loading="lazy" @error="onImgErr($event, '/static/pet/orange.jpg')" />
           <div class="pm-meta">
             <strong>{{ p.name }}</strong>
             <div class="muted" style="font-size:12px">{{ p.ageMonth }}月 · {{ p.species }} · {{ p.neutered ? '已绝育' : '待绝育' }}</div>
@@ -57,7 +57,7 @@
       <div class="fc-body" @click="goDetail">
         <transition name="fc-fade" mode="out-in">
           <div :key="currentAct.id" class="fc-slide">
-            <img :src="currentAct.cover || '/static/prod/food.jpg'" class="fc-thumb" alt="物资" />
+            <img :src="currentAct.cover || '/static/prod/food.jpg'" class="fc-thumb" alt="物资" loading="lazy" @error="onImgErr($event, '/static/prod/food.jpg')" />
             <div class="fc-info">
               <div class="fc-name">{{ currentAct.title }}</div>
               <div class="fc-meta">
@@ -96,7 +96,7 @@
     </div>
     <div v-if="posts.length" class="post-grid">
       <router-link v-for="post in posts.slice(0, 3)" :key="post.id" :to="`/community/${post.id}`" class="card post-card">
-        <img v-if="post.cover || (post.images && post.images.length)" :src="post.cover || post.images[0]" class="pc-img" alt="动态封面" />
+        <img v-if="post.cover || (post.images && post.images.length)" :src="post.cover || post.images[0]" class="pc-img" alt="动态封面" loading="lazy" @error="onImgErr($event, '/static/pet/orange.jpg')" />
         <div class="post-content">{{ excerpt(post.content, 80) }}</div>
         <div class="post-foot">
           <span class="muted">{{ post.nickname || '爪友' }}</span>
@@ -163,17 +163,25 @@ watch(displayActs, () => {
   restartCarousel()
 }, { immediate: true })
 
-async function loadHome() {
-  const data = await http.get('/api/home', { params: { city: currentCity.value } })
-  pets.value = data.pets || []
-  posts.value = data.posts || []
-  let acts = data.activities || []
-  // 当前城市没有可参与的抢购活动时，回退展示其它城市的活动（卡片上会标注所属城市）
-  if (!acts.some(isAvailable)) {
-    const all = await http.get('/api/home')
-    acts = all.activities || []
+function onImgErr(e, fallback) {
+  if (e.target && !e.target.dataset.fb) {
+    e.target.dataset.fb = '1'
+    e.target.src = fallback
   }
-  activities.value = acts
+}
+
+async function loadHome() {
+  try {
+    const data = await http.get('/api/home', { params: { city: currentCity.value } })
+    pets.value = data.pets || []
+    posts.value = data.posts || []
+    let acts = data.activities || []
+    // 当前城市没有可参与的抢购活动时，仅回退拉取活动列表而非重拉整个首页
+    if (!acts.some(isAvailable)) {
+      acts = (await http.get('/api/mall/activities')) || []
+    }
+    activities.value = acts
+  } catch { /* ignore transient refresh errors */ }
 }
 
 watch(currentCity, () => {
@@ -186,7 +194,9 @@ let refreshTimer = null
 function onVisible() { if (document.visibilityState === 'visible') loadHome() }
 onMounted(() => {
   loadHome()
-  refreshTimer = setInterval(loadHome, 20000)
+  refreshTimer = setInterval(() => {
+    if (!document.hidden) loadHome()
+  }, 20000)
   document.addEventListener('visibilitychange', onVisible)
 })
 onUnmounted(() => {

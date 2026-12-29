@@ -6,6 +6,7 @@
     { "path": "pages/pet/detail", "style": { "navigationBarTitleText": "宠物详情" } },
     { "path": "pages/pet/notice", "style": { "navigationBarTitleText": "领养须知" } },
     { "path": "pages/pet/publish", "style": { "navigationBarTitleText": "发布送养" } },
+    { "path": "pages/pet/favorites", "style": { "navigationBarTitleText": "我的收藏" } },
     { "path": "pages/adoption/form", "style": { "navigationBarTitleText": "领养申请" } },
     { "path": "pages/adoption/progress", "style": { "navigationBarTitleText": "领养进度" } },
     { "path": "pages/flash/index", "style": { "navigationBarTitleText": "公益抢购" } },
@@ -24,6 +25,7 @@
     { "path": "pages/user/sign", "style": { "navigationBarTitleText": "每日签到" } },
     { "path": "pages/user/edit", "style": { "navigationBarTitleText": "编辑资料" } },
     { "path": "pages/user/messages", "style": { "navigationBarTitleText": "消息中心" } },
+    { "path": "pages/user/addresses", "style": { "navigationBarTitleText": "收货地址" } },
     { "path": "pages/user/my-pets", "style": { "navigationBarTitleText": "我的发布" } },
     { "path": "pages/user/login", "style": { "navigationBarTitleText": "登录" } }
   ],

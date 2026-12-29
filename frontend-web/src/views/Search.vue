@@ -9,7 +9,8 @@
       </div>
     </div>
 
-    <template v-if="!searched">
+    <div v-if="loading" class="empty-box">正在搜索...</div>
+    <template v-else-if="!searched">
       <div class="card blk">
         <div class="row-between">
           <strong>搜索历史</strong>
@@ -88,7 +89,7 @@
             <img v-if="po.cover || (po.images && po.images.length)" :src="po.cover || po.images[0]" class="h-pic" alt="" />
             <div class="h-body">
               <span v-if="po.topic" class="tag tag-orange"># {{ po.topic }}</span>
-              <div class="muted" style="font-size:13px;margin-top:6px;line-height:1.5">{{ po.content.slice(0, 60) }}</div>
+              <div class="muted" style="font-size:13px;margin-top:6px;line-height:1.5">{{ (po.content || '').slice(0, 60) }}</div>
               <div class="h-foot" style="margin-top:8px">
                 <span class="muted" style="font-size:12px">{{ po.nickname || '爪友' }}</span>
                 <span class="muted" style="font-size:12px">❤️ {{ po.likeCount }} · 💬 {{ po.commentCount }}</span>
@@ -112,10 +113,21 @@ const kw = ref('')
 const lastKw = ref('')
 const tab = ref('pet')
 const searched = ref(false)
+const loading = ref(false)
+let reqSeq = 0
 const pets = ref([])
 const products = ref([])
 const posts = ref([])
-const history = ref(JSON.parse(localStorage.getItem('zz_web_search_hist') || '["橘子","奶糖","宠物粮"]'))
+
+function loadHistory() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('zz_web_search_hist') || '["橘子","奶糖","宠物粮"]')
+    return Array.isArray(parsed) ? parsed : ['橘子', '奶糖', '宠物粮']
+  } catch {
+    return ['橘子', '奶糖', '宠物粮']
+  }
+}
+const history = ref(loadHistory())
 const hots = ['橘子', '阳光救助站', '幼猫领养', '豆包', '驱虫药', '保暖窝']
 
 function clearHistory() { history.value = []; localStorage.removeItem('zz_web_search_hist') }
@@ -129,15 +141,22 @@ function quick(k) {
 async function doSearch(keyword) {
   const k = String(keyword ?? kw.value).trim()
   if (!k) return
+  const seq = ++reqSeq
   kw.value = k
   lastKw.value = k
   history.value = [k, ...history.value.filter((x) => x !== k)].slice(0, 8)
   localStorage.setItem('zz_web_search_hist', JSON.stringify(history.value))
-  const res = await http.get('/api/search', { params: { keyword: k } })
-  pets.value = res.pets || []
-  products.value = res.products || []
-  posts.value = res.posts || []
-  searched.value = true
+  loading.value = true
+  try {
+    const res = await http.get('/api/search', { params: { keyword: k } })
+    if (seq !== reqSeq) return
+    pets.value = res.pets || []
+    products.value = res.products || []
+    posts.value = res.posts || []
+    searched.value = true
+  } finally {
+    if (seq === reqSeq) loading.value = false
+  }
 }
 
 watch(() => route.query.keyword, (v) => {

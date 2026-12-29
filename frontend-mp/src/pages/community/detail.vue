@@ -1,16 +1,22 @@
 <template>
-  <div v-if="post" class="cd-wrap">
+  <div v-if="loading" class="mp-page" style="padding-top: 48px">
+    <div class="mp-card" style="text-align: center; color: #8a8f99">加载中...</div>
+  </div>
+  <div v-else-if="post" class="cd-wrap">
     <div class="mp-page">
       <div class="mp-card">
         <div class="row-between" style="margin-bottom:10px">
           <router-link :to="`/pages/user/home?id=${post.userId}`" style="display:flex;align-items:center;gap:8px">
-            <span class="p-av">{{ (post.nickname || '爪').slice(0, 1) }}</span>
+            <span class="p-av">
+              <img v-if="post.avatar" :src="post.avatar" class="p-av-img" :alt="post.nickname" @error="(e) => e.target.style.display='none'" />
+              <span v-else>{{ (post.nickname || '爪').slice(0, 1) }}</span>
+            </span>
             <div>
               <strong style="font-size:14px">{{ post.nickname }}</strong>
               <div class="muted" style="font-size:11px">📍 {{ post.city || '同城' }}</div>
             </div>
           </router-link>
-          <span class="follow-pill" @click="toggleFollow">{{ post.followed ? '已关注' : '+ 关注' }}</span>
+          <span v-if="!meId || Number(meId) !== Number(post.userId)" class="follow-pill" @click="toggleFollow">{{ post.followed ? '已关注' : '+ 关注' }}</span>
         </div>
 
         <div v-if="post.images && post.images.length" class="post-imgs" :class="{ single: post.images.length === 1 }">
@@ -26,7 +32,7 @@
       </div>
 
       <div class="mp-card">
-        <strong style="font-size:14px">全部评论（{{ comments.length }}）</strong>
+        <strong style="font-size:14px">全部评论（{{ commentTotal }}）</strong>
         <div v-for="c in comments" :key="c.id" class="c-row">
           <span class="c-av">{{ (c.nickname || '爪').slice(0, 1) }}</span>
           <div style="flex:1;min-width:0">
@@ -43,6 +49,11 @@
             </div>
           </div>
         </div>
+        <div v-if="hasMoreComments" style="text-align:center;margin-top:10px">
+          <button class="mp-btn mp-btn-outline mp-btn-sm" :disabled="commentsLoading" @click="loadComments(commentPage + 1)">
+            {{ commentsLoading ? '加载中...' : '加载更多评论' }}
+          </button>
+        </div>
         <div v-if="!comments.length" class="muted" style="text-align:center;font-size:12px;padding:14px">暂无评论，来写下第一条温暖评论吧</div>
       </div>
     </div>
@@ -54,7 +65,7 @@
     <div class="bottom-bar">
       <input v-model="text" class="c-input" :placeholder="replyTo ? `回复 @${replyTo.nickname}...` : '写下你的温暖评论...'" @keyup.enter="comment" />
       <span class="b-act" @click="like">{{ post.liked ? '🧡' : '🤍' }} {{ post.likeCount }}</span>
-      <button class="mp-btn mp-btn-primary mp-btn-sm" @click="comment">发送</button>
+      <button class="mp-btn mp-btn-primary mp-btn-sm" :disabled="commenting" @click="comment">{{ commenting ? '发送中' : '发送' }}</button>
     </div>
 
     <div v-if="reportOpen" class="rp-mask" @click.self="reportOpen = false">
@@ -74,7 +85,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { getToken, getUser, toast } from '@/utils/request'
 
@@ -82,46 +93,91 @@ const route = useRoute()
 const router = useRouter()
 const meId = getUser()?.userId || getUser()?.id || null
 const post = ref(null)
+const loading = ref(true)
 const comments = ref([])
+const commentPage = ref(1)
+const commentSize = 20
+const commentTotal = ref(0)
+const commentsLoading = ref(false)
+const commenting = ref(false)
+const following = ref(false)
+const liking = ref(false)
 const replyTo = ref(null)
 const text = ref('')
 const reportOpen = ref(false)
 const reason = ref('')
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(5, 16) : '')
+const hasMoreComments = computed(() => comments.value.length < commentTotal.value)
+
+async function loadComments(p = 1) {
+  commentsLoading.value = true
+  try {
+    const res = await http.get(`/api/posts/${route.query.id}/comments`, { params: { page: p, size: commentSize } })
+    const rows = res.list || []
+    commentTotal.value = res.total || 0
+    commentPage.value = p
+    comments.value = p === 1 ? rows : [...comments.value, ...rows]
+  } finally {
+    commentsLoading.value = false
+  }
+}
 
 async function load() {
+  loading.value = true
   try {
     post.value = await http.get(`/api/posts/${route.query.id}`)
-    const res = await http.get(`/api/posts/${route.query.id}/comments`)
-    comments.value = res.list || []
+    await loadComments(1)
   } catch {
     post.value = null
     comments.value = []
+    commentTotal.value = 0
+  } finally {
+    loading.value = false
   }
 }
 async function like() {
-  const res = await http.post(`/api/posts/${post.value.id}/like`)
-  post.value.liked = res.liked
-  post.value.likeCount = res.likeCount
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  if (liking.value) return
+  liking.value = true
+  try {
+    const res = await http.post(`/api/posts/${post.value.id}/like`)
+    post.value.liked = res.liked
+    post.value.likeCount = res.likeCount
+  } finally {
+    liking.value = false
+  }
 }
 async function toggleFollow() {
-  if (post.value.followed) { await http.delete(`/api/follow/${post.value.userId}`); post.value.followed = false }
-  else { await http.post(`/api/follow/${post.value.userId}`); post.value.followed = true }
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  if (following.value) return
+  following.value = true
+  try {
+    if (post.value.followed) { await http.delete(`/api/follow/${post.value.userId}`); post.value.followed = false }
+    else { await http.post(`/api/follow/${post.value.userId}`); post.value.followed = true }
+  } finally {
+    following.value = false
+  }
 }
 function startReply(c) {
   if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
   replyTo.value = { id: c.id, nickname: c.nickname || '爪友' }
 }
 async function comment() {
-  if (!text.value.trim()) return
-  await http.post(`/api/posts/${post.value.id}/comments`, {
-    content: text.value.trim(),
-    parentId: replyTo.value ? replyTo.value.id : 0,
-  })
-  text.value = ''
-  replyTo.value = null
-  toast('评论成功')
-  load()
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  if (commenting.value || !text.value.trim()) return
+  commenting.value = true
+  try {
+    await http.post(`/api/posts/${post.value.id}/comments`, {
+      content: text.value.trim(),
+      parentId: replyTo.value ? replyTo.value.id : 0,
+    })
+    text.value = ''
+    replyTo.value = null
+    toast('评论成功')
+    await loadComments(1)
+  } finally {
+    commenting.value = false
+  }
 }
 async function deletePost() {
   if (!window.confirm('确认删除这条动态吗？')) return
@@ -151,7 +207,8 @@ onMounted(load)
 
 <style scoped>
 .cd-wrap { padding-bottom: 62px; }
-.p-av { width: 34px; height: 34px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.p-av { width: 34px; height: 34px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-weight: 700; overflow: hidden; flex-shrink: 0; }
+.p-av-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .follow-pill { padding: 4px 12px; border-radius: 999px; background: var(--color-brand-green); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
 .post-imgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 8px; }
 .post-imgs.single { grid-template-columns: 1fr; }

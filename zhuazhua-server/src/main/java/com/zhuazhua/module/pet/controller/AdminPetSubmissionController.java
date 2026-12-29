@@ -6,6 +6,8 @@ import com.zhuazhua.module.pet.dto.ApproveForm;
 import com.zhuazhua.module.pet.dto.PetSubmissionVO;
 import com.zhuazhua.module.pet.dto.RejectForm;
 import com.zhuazhua.module.pet.service.PetSubmissionService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import com.zhuazhua.security.UserHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -14,6 +16,7 @@ import org.springframework.web.bind.annotation.*;
 import javax.annotation.Resource;
 
 @Tag(name = "后台-送养审核")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/pet-submissions")
 public class AdminPetSubmissionController {

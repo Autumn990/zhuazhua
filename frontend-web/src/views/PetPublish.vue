@@ -43,7 +43,7 @@
             </select>
           </label>
           <label>归属救助站 *
-            <select v-model.number="form.shelterId" class="select" :disabled="isEdit && !!form.shelterId">
+            <select v-model.number="form.shelterId" class="select" :disabled="isEdit && submissionStatus !== 2 && !!form.shelterId">
               <option :value="null" disabled>请选择负责审核的救助站</option>
               <option v-for="s in shelters" :key="s.id" :value="s.id">{{ s.name }}（{{ s.address || '地址未填' }}）</option>
             </select>
@@ -116,7 +116,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import http, { toast } from '@/api/http'
 import { useUserStore } from '@/stores/user'
 import { CITY_GROUPS } from '@/utils/cities'
@@ -127,8 +127,11 @@ const userStore = useUserStore()
 const isEdit = !!route.query.id
 const uploading = ref(false)
 const submitting = ref(false)
+const submissionStatus = ref(null)
 const rejectReason = ref('')
 const shelters = ref([])
+const savedSnapshot = ref('')
+const savedDone = ref(false)
 
 const form = reactive({
   name: '', species: '猫', breed: '', gender: 1, ageMonth: null, size: '中',
@@ -150,6 +153,7 @@ onMounted(async () => {
   if (!isEdit) {
     const city = (userStore.user?.city || '').replace(/市$/, '')
     if (city) form.city = city
+    savedSnapshot.value = JSON.stringify(form)
     return
   }
   try {
@@ -159,6 +163,7 @@ onMounted(async () => {
       router.replace('/my-pets')
       return
     }
+    submissionStatus.value = d.status
     Object.assign(form, {
       name: d.name, shelterId: d.shelterId ?? null, species: d.species || '猫', breed: d.breed || '', gender: d.gender ?? 0,
       ageMonth: d.ageMonth ?? null, size: d.size || '中', city: d.city || form.city,
@@ -167,9 +172,16 @@ onMounted(async () => {
       images: d.images && d.images.length ? [...d.images] : (d.cover ? [d.cover] : []),
     })
     rejectReason.value = d.status === 2 ? (d.rejectReason || '') : ''
+    savedSnapshot.value = JSON.stringify(form)
   } catch (e) {
     router.replace('/my-pets')
   }
+})
+
+onBeforeRouteLeave(() => {
+  if (savedDone.value || !savedSnapshot.value) return true
+  if (JSON.stringify(form) === savedSnapshot.value) return true
+  return window.confirm('当前有未保存的送养信息，确定要离开吗？')
 })
 
 async function onPickImages(e) {
@@ -223,6 +235,7 @@ async function submit() {
       await http.post('/api/pet-submissions', payload)
       toast('已提交，等待管理员审核')
     }
+    savedDone.value = true
     router.replace('/my-pets')
   } finally {
     submitting.value = false

@@ -68,20 +68,29 @@ public class HomeController {
     @Operation(summary = "综合搜索：宠物 + 用品商品 + 社区动态")
     @GetMapping("/search")
     public Result<Map<String, Object>> search(@RequestParam String keyword) {
-        PetQuery q = new PetQuery();
-        q.setKeyword(keyword);
-        q.setPageSize(20);
         Map<String, Object> m = new LinkedHashMap<>();
+        if (!StringUtils.hasText(keyword)) {
+            m.put("pets", java.util.Collections.emptyList());
+            m.put("products", java.util.Collections.emptyList());
+            m.put("posts", java.util.Collections.emptyList());
+            return Result.ok(m);
+        }
+        String kw = keyword.trim();
+        PetQuery q = new PetQuery();
+        q.setKeyword(kw);
+        q.setPageSize(20);
         m.put("pets", petService.page(q).getList());
-        m.put("products", mallService.products(null, keyword, 1, 1, 10).getList());
-        m.put("posts", communityService.searchPosts(keyword, UserHolder.userId(), 10));
+        m.put("products", mallService.products(null, kw, 1, 1, 10).getList());
+        m.put("posts", communityService.searchPosts(kw, UserHolder.userId(), 10));
         return Result.ok(m);
     }
 
     @Operation(summary = "救助站列表（公开，用于送养审核选择归属救助站等）")
     @GetMapping("/shelters")
     public Result<List<Shelter>> shelters() {
-        return Result.ok(shelterMapper.selectList(new LambdaQueryWrapper<Shelter>().orderByAsc(Shelter::getId)));
+        List<Shelter> list = shelterMapper.selectList(new LambdaQueryWrapper<Shelter>().orderByAsc(Shelter::getId));
+        list.forEach(HomeController::sanitizePublic);
+        return Result.ok(list);
     }
 
     @Operation(summary = "救助站公开资料")
@@ -94,6 +103,13 @@ public class HomeController {
         if (shelterService != null) {
             shelterService.recordPageView(s.getId());
         }
-        return Result.ok(s);
+        return Result.ok(sanitizePublic(s));
+    }
+
+    private static Shelter sanitizePublic(Shelter s) {
+        if (s != null) {
+            s.setCertImage(null);
+        }
+        return s;
     }
 }

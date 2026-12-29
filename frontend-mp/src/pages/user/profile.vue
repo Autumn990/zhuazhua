@@ -15,7 +15,10 @@
 
       <template v-else>
         <div class="user-row">
-          <div class="big-av">{{ (user.nickname || '爪').slice(0, 1) }}</div>
+          <div class="big-av">
+            <img v-if="user.avatar" :src="user.avatar" class="big-av-img" :alt="user.nickname" @error="(e) => e.target.style.display='none'" />
+            <span v-else>{{ (user.nickname || '爪').slice(0, 1) }}</span>
+          </div>
           <div style="flex:1">
             <div class="u-name">{{ user.nickname }}</div>
             <div class="u-meta">
@@ -58,7 +61,6 @@
             {{ signInfo?.signedToday ? `今日已签到 · 连续 ${signInfo.continuousDays} 天` : `已连续签到 ${signInfo?.continuousDays || 0} 天 🐾` }}
           </div>
         </div>
-        <span style="color:var(--color-primary);font-size:12px;font-weight:600">+5积分</span>
         <router-link to="/pages/user/sign" class="sign-pill">
           {{ signInfo?.signedToday ? '已签到' : '去签到' }}
         </router-link>
@@ -69,11 +71,11 @@
         <div style="font-weight:700;font-size:14px;margin-bottom:14px">🐾 我的服务</div>
         <div class="srv-grid">
           <router-link to="/pages/adoption/progress" class="srv-item">
-            <span class="srv-ic green">🏠</span>
+            <span class="srv-ic green">🏠<span v-if="unreadState.byType.ADOPTION > 0" class="srv-dot"></span></span>
             <span>我的领养</span>
           </router-link>
           <router-link to="/pages/order/list" class="srv-item">
-            <span class="srv-ic orange">📋</span>
+            <span class="srv-ic orange">📋<span v-if="unreadState.byType.ORDER > 0" class="srv-dot"></span></span>
             <span>公益订单</span>
           </router-link>
           <router-link to="/pages/flash/index" class="srv-item">
@@ -92,7 +94,7 @@
         <router-link to="/pages/user/messages" class="menu-row">
           <span class="m-left">💬 消息中心</span>
           <span class="m-right">
-            <span v-if="unread > 0" class="red-badge">{{ unread }}</span>
+            <span v-if="unreadState.count > 0" class="red-badge">{{ unreadState.count > 99 ? '99+' : unreadState.count }}</span>
             <span class="muted">›</span>
           </span>
         </router-link>
@@ -108,11 +110,15 @@
           <span class="m-left">🛍️ 宠物用品订单</span>
           <span class="muted">›</span>
         </router-link>
+        <router-link to="/pages/user/addresses" class="menu-row">
+          <span class="m-left">📍 收货地址</span>
+          <span class="muted">›</span>
+        </router-link>
         <router-link :to="user ? `/pages/user/follows?uid=${user.id}&type=following` : '/pages/user/login'" class="menu-row">
           <span class="m-left">🧡 我的关注</span>
           <span class="muted">›</span>
         </router-link>
-        <router-link to="/pages/pet/notice?shelterId=1" class="menu-row">
+        <router-link :to="`/pages/pet/notice?shelterId=${noticeShelterId}`" class="menu-row">
           <span class="m-left">📜 领养须知</span>
           <span class="muted">›</span>
         </router-link>
@@ -129,33 +135,44 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import http, { clearAuth, getToken } from '@/utils/request'
+import { unreadState, refreshUnread, resetUnread } from '@/utils/unread'
+import { normalizeCity } from '@/utils/cities'
 
 const router = useRouter()
 const user = ref(null)
 const signInfo = ref(null)
-const unread = ref(0)
+const noticeShelterId = ref(1)
 const counts = reactive({ adoptions: 0, following: 0, posts: 0 })
 
 onMounted(async () => {
-  if (!getToken()) return
+  try {
+    const shelters = (await http.get('/api/shelters', { silent: true })) || []
+    const city = normalizeCity(user.value?.city || '')
+    const matched = shelters.find((s) => city && (s.address || '').replace(/市/g, '').includes(city))
+    noticeShelterId.value = matched?.id || shelters[0]?.id || 1
+  } catch { /* ignore */ }
+  if (!getToken()) {
+    resetUnread()
+    return
+  }
   const me = await http.get('/api/user/me')
   user.value = me
-  const [si, ad, hm, ur] = await Promise.all([
+  const [si, ad, hm] = await Promise.all([
     http.get('/api/user/sign/info').catch(() => null),
     http.get('/api/adoptions/mine').catch(() => []),
     http.get(`/api/users/${me.id}/home`).catch(() => ({})),
-    http.get('/api/messages/unread-count').catch(() => ({ count: 0 })),
+    refreshUnread(),
   ])
   signInfo.value = si
   counts.adoptions = (ad || []).length
   counts.following = hm?.followingCount || 0
   counts.posts = hm?.postCount || 0
-  unread.value = ur?.count || 0
 })
 
 async function logout() {
   try { await http.post('/api/auth/logout') } catch { /* ignore */ }
   clearAuth()
+  resetUnread()
   user.value = null
   router.replace('/pages/user/login')
 }
@@ -171,8 +188,9 @@ async function logout() {
 .big-av {
   width: 66px; height: 66px; border-radius: 50%; background: #fff; border: 3px solid #fff;
   box-shadow: 0 4px 12px rgba(245,151,73,0.22); display: flex; align-items: center; justify-content: center;
-  font-size: 28px; font-weight: 700; color: var(--color-primary-active); flex-shrink: 0;
+  font-size: 28px; font-weight: 700; color: var(--color-primary-active); flex-shrink: 0; overflow: hidden;
 }
+.big-av-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .u-name { font-size: 19px; font-weight: 800; color: var(--color-text-primary); }
 .u-sub { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; }
 .u-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--color-text-secondary); margin: 4px 0 6px; }
@@ -209,7 +227,12 @@ async function logout() {
 .srv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; text-align: center; }
 .srv-item { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; }
 .srv-ic {
+  position: relative;
   width: 42px; height: 42px; border-radius: 14px; display: flex; align-items: center; justify-content: center; font-size: 20px;
+}
+.srv-dot {
+  position: absolute; top: -2px; right: -2px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--color-danger); border: 1.5px solid #fff;
 }
 .srv-ic.green { background: var(--color-brand-green-soft); }
 .srv-ic.orange { background: var(--color-primary-soft); }

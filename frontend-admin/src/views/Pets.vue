@@ -29,7 +29,7 @@
       <el-table-column label="宠物" min-width="180">
         <template #default="{ row }">
           <div class="pet-cell">
-            <img :src="row.cover || '/static/pet/orange.jpg'" class="pet-thumb-img" :alt="row.name" />
+            <img :src="row.cover || '/static/pet/orange.jpg'" loading="lazy" class="pet-thumb-img" :alt="row.name" @error="(e) => (e.target.src = '/static/pet/orange.jpg')" />
             <div>
               <div class="pet-name">{{ row.name }}</div>
               <div class="pet-meta">{{ row.species }} · {{ row.breed || '未知品种' }}</div>
@@ -38,7 +38,7 @@
         </template>
       </el-table-column>
       <el-table-column label="性别/月龄" width="120">
-        <template #default="{ row }">{{ row.gender === 1 ? '公' : row.gender === 2 ? '母' : '未知' }} · {{ row.ageMonth || '-' }}月</template>
+        <template #default="{ row }">{{ row.gender === 1 ? '公' : row.gender === 2 ? '母' : '未知' }} · {{ row.ageMonth ?? '-' }}月</template>
       </el-table-column>
       <el-table-column prop="size" label="体型" width="80" />
       <el-table-column label="医疗状态" width="170">
@@ -85,16 +85,23 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
 
 const route = useRoute()
+const router = useRouter()
 const loading = ref(false)
 const list = ref([])
 const total = ref(0)
-const query = reactive({ keyword: route.query.keyword || '', species: '', status: undefined, page: 1, pageSize: 10 })
+const query = reactive({
+  keyword: route.query.keyword || '',
+  species: route.query.species || '',
+  status: route.query.status !== undefined && route.query.status !== '' ? Number(route.query.status) : undefined,
+  page: Number(route.query.page) || 1,
+  pageSize: 10,
+})
 
 const statusMap = {
   0: { label: '待领养', type: 'success' },
@@ -105,6 +112,14 @@ const statusMap = {
 
 async function load(p = query.page) {
   query.page = p
+  router.replace({
+    query: {
+      ...(query.keyword ? { keyword: query.keyword } : {}),
+      ...(query.species ? { species: query.species } : {}),
+      ...(query.status !== undefined ? { status: String(query.status) } : {}),
+      ...(query.page > 1 ? { page: String(query.page) } : {}),
+    },
+  }).catch(() => {})
   loading.value = true
   try {
     const res = await http.get('/admin/pets/page', { params: query })
@@ -114,6 +129,14 @@ async function load(p = query.page) {
     loading.value = false
   }
 }
+
+watch(() => route.query.keyword, (val) => {
+  const next = val || ''
+  if (next !== query.keyword) {
+    query.keyword = next
+    load(1)
+  }
+})
 
 function reset() {
   query.keyword = ''

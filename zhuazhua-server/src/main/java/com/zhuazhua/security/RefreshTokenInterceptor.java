@@ -26,8 +26,19 @@ public class RefreshTokenInterceptor implements HandlerInterceptor {
         if (m.isEmpty()) {
             return true;
         }
+        Object uidObj = m.get("userId");
+        if (uidObj == null) {
+            redis.delete(key);
+            return true;
+        }
+        Long userId;
+        try {
+            userId = Long.valueOf(String.valueOf(uidObj));
+        } catch (NumberFormatException e) {
+            redis.delete(key);
+            return true;
+        }
         LoginUser u = new LoginUser();
-        Long userId = Long.valueOf((String) m.get("userId"));
         u.setUserId(userId);
         u.setRole((String) m.get("role"));
         String sid = (String) m.get("shelterId");

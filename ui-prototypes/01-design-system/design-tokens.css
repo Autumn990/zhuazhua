@@ -37,8 +37,13 @@
   --color-warning-bg: #FCE9D7;
   --color-danger: #DF534B;
   --color-danger-bg: #FDECEC;
+  --color-danger-text: #B23B35;
   --color-info: #4A7FA8;
   --color-info-bg: #EBF3F9;
+  --color-tip-bg: #FFF8EE;
+  --color-tip-border: #F4D9B8;
+  --color-tip-text: #8A5A20;
+  --color-muted-surface: #EEECE8;
 
   /* ---------- 4. 字体族与字号阶梯 ---------- */
   --font-family-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",

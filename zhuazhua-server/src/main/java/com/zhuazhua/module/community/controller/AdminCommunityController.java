@@ -15,6 +15,8 @@ import com.zhuazhua.module.community.mapper.PostReportMapper;
 import com.zhuazhua.module.user.entity.User;
 import com.zhuazhua.module.user.mapper.UserMapper;
 import com.zhuazhua.module.user.service.MessageService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import com.zhuazhua.security.UserHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -29,6 +31,7 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 @Tag(name = "后台-社区违规治理")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/reports")
 public class AdminCommunityController {

@@ -4,9 +4,27 @@
       <router-link to="/">首页</router-link> / <router-link to="/pets">宠物领养</router-link> / <strong>{{ pet?.name || '详情' }}</strong>
     </div>
 
-    <div v-if="pet" class="detail-grid">
+    <div v-if="loading" class="empty-box">正在加载宠物详情...</div>
+    <div v-else-if="loadError" class="empty-box">
+      <div style="margin-bottom:10px">{{ loadError }}</div>
+      <button class="btn btn-primary btn-sm" @click="load">重新加载</button>
+    </div>
+    <div v-else-if="pet" class="detail-grid">
       <div class="card gallery-card">
-        <img :src="pet.cover || '/static/pet/orange.jpg'" :alt="pet.name" class="hero-img" />
+        <img :src="activeImg" :alt="pet.name" class="hero-img" @error="onImgErr" />
+        <div v-if="gallery.length > 1" class="thumb-row">
+          <img
+            v-for="(img, i) in gallery"
+            :key="img + i"
+            :src="img"
+            class="thumb-img"
+            :class="{ active: i === activeIdx }"
+            :alt="`${pet.name}-${i + 1}`"
+            loading="lazy"
+            @click="activeIdx = i"
+            @error="onImgErr"
+          />
+        </div>
         <div class="muted" style="font-size:12px;margin-top:10px">✓ 已认证实拍 · {{ pet.shelterName || '公益救助站' }}拍摄</div>
       </div>
 
@@ -47,7 +65,7 @@
           {{ pet.status === 0 ? '申请领养' : pet.status === 1 ? '审核中' : '已被领养' }}
         </button>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px">
-          <button class="btn btn-outline btn-sm" @click="toggleFav">{{ faved ? '❤️ 已收藏' : '♡ 收藏' }}</button>
+          <button class="btn btn-outline btn-sm" :disabled="favLoading" @click="toggleFav">{{ faved ? '❤️ 已收藏' : '♡ 收藏' }}</button>
           <button class="btn btn-outline btn-sm" @click="noticeOpen = true">📜 领养须知</button>
         </div>
       </div>
@@ -119,37 +137,80 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { toast } from '@/api/http'
 import { useUserStore } from '@/stores/user'
 import { CITY_GROUPS } from '@/utils/cities'
+import { useModalBehavior } from '@/utils/modal'
 
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const pet = ref(null)
 const notice = ref(null)
+const loading = ref(false)
+const loadError = ref('')
 const faved = ref(false)
+const favLoading = ref(false)
 const noticeOpen = ref(false)
 const applyOpen = ref(false)
 const submitting = ref(false)
 const agreeFamily = ref(false)
+const activeIdx = ref(0)
 const form = reactive({ realName: '', phone: '', city: '上海', occupation: '', housing: '自有住房', hasExperience: 1, reason: '' })
 
+useModalBehavior(noticeOpen, () => { noticeOpen.value = false })
+useModalBehavior(applyOpen, () => { if (!submitting.value) applyOpen.value = false })
+
+const gallery = computed(() => {
+  const list = []
+  if (pet.value?.cover) list.push(pet.value.cover)
+  try {
+    const raw = pet.value?.imagesJson
+    const arr = Array.isArray(raw) ? raw : (raw ? JSON.parse(raw) : [])
+    arr.forEach((u) => { if (u && !list.includes(u)) list.push(u) })
+  } catch { /* ignore malformed json */ }
+  return list.length ? list : ['/static/pet/orange.jpg']
+})
+const activeImg = computed(() => gallery.value[activeIdx.value] || gallery.value[0])
+
+function onImgErr(e) {
+  if (e.target && !e.target.dataset.fb) {
+    e.target.dataset.fb = '1'
+    e.target.src = '/static/pet/orange.jpg'
+  }
+}
+
 async function load() {
-  pet.value = await http.get(`/api/pets/${route.params.id}`)
-  faved.value = !!pet.value?.favorited
-  if (pet.value?.shelterId) {
-    try { notice.value = await http.get(`/api/shelters/${pet.value.shelterId}/notice`) } catch { /* ignore */ }
+  loading.value = true
+  loadError.value = ''
+  try {
+    pet.value = await http.get(`/api/pets/${route.params.id}`)
+    activeIdx.value = 0
+    faved.value = !!pet.value?.favorited
+    if (pet.value?.shelterId) {
+      try { notice.value = await http.get(`/api/shelters/${pet.value.shelterId}/notice`) } catch { /* ignore */ }
+    }
+  } catch (err) {
+    pet.value = null
+    loadError.value = err?.message || '宠物详情加载失败，请稍后重试'
+  } finally {
+    loading.value = false
   }
 }
 
 async function toggleFav() {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
-  const res = await http.post(`/api/pets/${pet.value.id}/favorite`)
-  faved.value = res.favorited
-  toast(res.favorited ? '已收藏' : '已取消收藏')
+  if (favLoading.value) return
+  favLoading.value = true
+  try {
+    const res = await http.post(`/api/pets/${pet.value.id}/favorite`)
+    faved.value = res.favorited
+    toast(res.favorited ? '已收藏' : '已取消收藏')
+  } finally {
+    favLoading.value = false
+  }
 }
 
 function openApply() {
@@ -181,6 +242,9 @@ onMounted(load)
 .detail-grid { display: grid; grid-template-columns: 1.15fr 1fr; gap: 20px; }
 .gallery-card { padding: 16px; }
 .hero-img { width: 100%; height: 390px; border-radius: 14px; object-fit: cover; object-position: center 22%; display: block; }
+.thumb-row { display: flex; gap: 8px; margin-top: 10px; overflow-x: auto; padding-bottom: 2px; }
+.thumb-img { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; cursor: pointer; border: 2px solid transparent; opacity: 0.72; flex-shrink: 0; }
+.thumb-img.active { border-color: var(--color-primary); opacity: 1; }
 .info-card { padding: 24px; }
 .title-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
 .title-row h1 { margin: 0; font-size: 26px; }

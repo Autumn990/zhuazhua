@@ -43,7 +43,7 @@
       <el-row :gutter="16">
         <el-col :span="12">
           <el-form-item label="年龄(月)">
-            <el-input-number v-model="form.ageMonth" :min="1" :max="240" style="width: 100%" />
+            <el-input-number v-model="form.ageMonth" :min="0" :max="360" style="width: 100%" />
           </el-form-item>
         </el-col>
         <el-col :span="12">
@@ -75,11 +75,12 @@
       <el-form-item label="封面图">
         <div style="display:flex;gap:10px;width:100%;align-items:center">
           <el-input v-model="form.cover" placeholder="/static/pet/orange.jpg 或上传后地址" />
-          <label class="el-button el-button--default" style="cursor:pointer;margin:0">
-            <input type="file" accept="image/*" hidden @change="onUploadCover" />
-            上传图片
+          <label class="el-button el-button--default" :class="{ 'is-disabled': uploading }" style="cursor:pointer;margin:0">
+            <input type="file" accept="image/*" hidden :disabled="uploading" @change="onUploadCover" />
+            {{ uploading ? '上传中...' : '上传图片' }}
           </label>
         </div>
+        <img v-if="form.cover" :src="form.cover" alt="封面预览" style="margin-top:8px;width:88px;height:88px;object-fit:cover;border-radius:10px;border:1px solid var(--color-border-default)" @error="(e) => (e.target.style.display = 'none')" />
       </el-form-item>
       <el-form-item v-if="isEdit" label="当前状态">
         <el-tag>{{ { 0: '待领养', 1: '审核中', 2: '已领养', 3: '已下架' }[form.status] || '-' }}</el-tag>
@@ -96,8 +97,8 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
 
 const route = useRoute()
@@ -105,20 +106,39 @@ const router = useRouter()
 const isEdit = computed(() => !!route.params.id)
 const loading = ref(false)
 const saving = ref(false)
+const uploading = ref(false)
+const savedSnapshot = ref('')
 const form = reactive({
   name: '', species: '猫', breed: '', gender: 1, ageMonth: 6, size: '中',
   vaccinated: 1, neutered: 0, dewormed: 1, health: '', personality: '',
   story: '', cover: '', status: 0,
 })
+const snapshot = () => JSON.stringify({ ...form, status: undefined })
 
 onMounted(async () => {
-  if (!isEdit.value) return
+  if (!isEdit.value) {
+    savedSnapshot.value = snapshot()
+    return
+  }
   loading.value = true
   try {
     const data = await http.get(`/admin/pets/${route.params.id}`)
     Object.assign(form, data)
+    savedSnapshot.value = snapshot()
   } finally {
     loading.value = false
+  }
+})
+
+onBeforeRouteLeave(async () => {
+  if (saving.value || !savedSnapshot.value || snapshot() === savedSnapshot.value) return true
+  try {
+    await ElMessageBox.confirm('当前宠物档案有未保存的修改，确认离开吗？', '离开提醒', {
+      confirmButtonText: '离开', cancelButtonText: '留下编辑', type: 'warning',
+    })
+    return true
+  } catch {
+    return false
   }
 })
 
@@ -127,10 +147,15 @@ async function onUploadCover(e) {
   e.target.value = ''
   if (!file) return
   if (file.size > 5 * 1024 * 1024) return ElMessage.warning('图片大小不能超过 5MB')
-  const fd = new FormData()
-  fd.append('file', file)
-  form.cover = await http.post('/api/upload', fd)
-  ElMessage.success('图片上传成功')
+  uploading.value = true
+  try {
+    const fd = new FormData()
+    fd.append('file', file)
+    form.cover = await http.post('/api/upload', fd)
+    ElMessage.success('图片上传成功')
+  } finally {
+    uploading.value = false
+  }
 }
 
 async function onSave() {
@@ -146,6 +171,7 @@ async function onSave() {
       await http.post('/admin/pets', payload)
       ElMessage.success('新增成功')
     }
+    savedSnapshot.value = snapshot()
     router.push('/pets')
   } finally {
     saving.value = false

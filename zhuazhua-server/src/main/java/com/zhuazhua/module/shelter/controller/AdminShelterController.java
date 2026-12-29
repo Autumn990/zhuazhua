@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Map;
 
 @Tag(name = "后台-工作台/统计/设置")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin")
 public class AdminShelterController {

@@ -8,6 +8,7 @@ public class OrderVO {
     private MallOrder order;
     private String orderNo;
     private String statusName;
+    private String statusText;
     private String productName;
     private String cover;
     private String buyerNickname;

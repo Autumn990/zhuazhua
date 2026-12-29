@@ -115,7 +115,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogOpen = false">取消</el-button>
-        <el-button class="btn-orange" @click="save">{{ form.id ? '保存修改' : '创建活动' }}</el-button>
+        <el-button class="btn-orange" :loading="saving" @click="save">{{ form.id ? '保存修改' : '创建活动' }}</el-button>
       </template>
     </el-dialog>
 
@@ -142,6 +142,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/http'
 
 const loading = ref(false)
+const saving = ref(false)
 const list = ref([])
 const products = ref([])
 const dialogOpen = ref(false)
@@ -209,49 +210,55 @@ async function openEditActivity(row) {
 }
 
 async function save() {
+  if (saving.value) return
   const title = (form.title || '').trim()
   if (!title) return ElMessage.warning('请填写活动标题')
   if (!form.startTime || !form.endTime) return ElMessage.warning('请设置活动开始与结束时间')
   if (!form.totalStock || form.totalStock < 1) return ElMessage.warning('总库存必须大于 0')
 
-  let productId = form.productId
-  if (!form.id && form.productMode === 'new') {
-    if (createdNewProductId) {
-      productId = createdNewProductId
-    } else {
-      const name = (form.newName || '').trim()
-      const category = (form.newCategory || '').trim()
-      if (!name) return ElMessage.warning('请填写商品名称')
-      if (name.length > 64) return ElMessage.warning('商品名称最多 64 个字')
-      if (!category) return ElMessage.warning('请选择商品分类')
-      if (category.length > 16) return ElMessage.warning('商品分类最多 16 个字')
-      if (!categoryOptions.value.includes(category)) categoryOptions.value.push(category)
-      const created = await http.post('/admin/products', {
-        name, category, price: form.newPrice, stock: form.newStock,
-        cover: form.newCover, detail: form.newDetail, status: 1,
-      })
-      productId = created.id
-      createdNewProductId = productId
-      form.productId = productId
+  saving.value = true
+  try {
+    let productId = form.productId
+    if (!form.id && form.productMode === 'new') {
+      if (createdNewProductId) {
+        productId = createdNewProductId
+      } else {
+        const name = (form.newName || '').trim()
+        const category = (form.newCategory || '').trim()
+        if (!name) return ElMessage.warning('请填写商品名称')
+        if (name.length > 64) return ElMessage.warning('商品名称最多 64 个字')
+        if (!category) return ElMessage.warning('请选择商品分类')
+        if (category.length > 16) return ElMessage.warning('商品分类最多 16 个字')
+        if (!categoryOptions.value.includes(category)) categoryOptions.value.push(category)
+        const created = await http.post('/admin/products', {
+          name, category, price: form.newPrice, stock: form.newStock,
+          cover: form.newCover, detail: form.newDetail, status: 1,
+        })
+        productId = created.id
+        createdNewProductId = productId
+        form.productId = productId
+      }
+    } else if (!productId) {
+      return ElMessage.warning('请选择关联商品')
     }
-  } else if (!productId) {
-    return ElMessage.warning('请选择关联商品')
-  }
 
-  const payload = {
-    title, productId, flashPrice: form.flashPrice, totalStock: form.totalStock,
-    startTime: form.startTime, endTime: form.endTime,
+    const payload = {
+      title, productId, flashPrice: form.flashPrice, totalStock: form.totalStock,
+      startTime: form.startTime, endTime: form.endTime,
+    }
+    if (form.id) {
+      await http.put(`/admin/activities/${form.id}`, payload)
+      ElMessage.success('活动已更新')
+    } else {
+      await http.post('/admin/activities', payload)
+      ElMessage.success(form.productMode === 'new' ? '商品已发布，抢购活动已创建' : '活动已创建')
+    }
+    createdNewProductId = null
+    dialogOpen.value = false
+    load()
+  } finally {
+    saving.value = false
   }
-  if (form.id) {
-    await http.put(`/admin/activities/${form.id}`, payload)
-    ElMessage.success('活动已更新')
-  } else {
-    await http.post('/admin/activities', payload)
-    ElMessage.success(form.productMode === 'new' ? '商品已发布，抢购活动已创建' : '活动已创建')
-  }
-  createdNewProductId = null
-  dialogOpen.value = false
-  load()
 }
 
 async function onWarmup(row) {

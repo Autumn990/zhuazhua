@@ -2,16 +2,20 @@
   <div class="container" style="max-width: 820px">
     <div style="margin-bottom:14px"><router-link to="/community" class="muted">← 返回同城社区</router-link></div>
 
-    <div v-if="post" class="card detail-card">
+    <div v-if="loading" class="card detail-card" style="text-align:center;color:var(--color-text-muted)">正在加载动态...</div>
+    <div v-else-if="post" class="card detail-card">
       <div class="p-head">
         <router-link :to="`/users/${post.userId}`" class="p-author">
-          <div class="u-avatar">{{ (post.nickname || '爪').slice(0, 1) }}</div>
+          <div class="u-avatar">
+            <img v-if="post.avatar" :src="post.avatar" class="u-avatar-img" :alt="post.nickname || '爪友'" @error="(e) => e.target.style.display='none'" />
+            <span v-else>{{ (post.nickname || '爪').slice(0, 1) }}</span>
+          </div>
           <div>
             <strong>{{ post.nickname }}</strong>
             <div class="muted" style="font-size:12px">📍 {{ post.city || '同城' }} · {{ fmt(post.createTime) }}</div>
           </div>
         </router-link>
-        <button v-if="userStore.user?.userId !== post.userId" class="btn btn-sm" :class="post.followed ? 'btn-outline' : 'btn-green'" style="margin-left:auto" @click="toggleFollow">
+        <button v-if="userStore.user?.userId !== post.userId" class="btn btn-sm" :class="post.followed ? 'btn-outline' : 'btn-green'" style="margin-left:auto" :disabled="followLoading" @click="toggleFollow">
           {{ post.followed ? '已关注' : '+ 关注' }}
         </button>
       </div>
@@ -19,14 +23,14 @@
       <div class="p-body">{{ post.content }}</div>
       <div v-if="post.topic" class="p-topic"><span class="tag tag-orange"># {{ post.topic }}</span></div>
       <div v-if="post.images && post.images.length" class="pd-imgs" :class="{ single: post.images.length === 1 }">
-        <img v-for="(img, i) in post.images" :key="img + i" :src="img" :class="{ main: i === 0 }" alt="动态图片" />
+        <img v-for="(img, i) in post.images" :key="img + i" :src="img" :class="{ main: i === 0 }" alt="动态图片" loading="lazy" />
       </div>
       <div class="p-bar">
-        <button class="btn btn-sm" :class="post.liked ? 'btn-primary' : 'btn-soft'" @click="onLike">
+        <button class="btn btn-sm" :class="post.liked ? 'btn-primary' : 'btn-soft'" :disabled="likeLoading" @click="onLike">
           {{ post.liked ? '❤️ 已赞' : '🤍 点赞' }} {{ post.likeCount }}
         </button>
         <div style="display:flex;gap:8px">
-          <button v-if="userStore.user?.userId === post.userId" class="btn btn-outline btn-sm" style="color:var(--color-danger)" @click="onDeletePost">删除动态</button>
+          <button v-if="userStore.user?.userId === post.userId" class="btn btn-outline btn-sm" style="color:var(--color-danger)" :disabled="deletingPost" @click="onDeletePost">删除动态</button>
           <button class="btn btn-outline btn-sm" @click="reportOpen = true">举报</button>
         </div>
       </div>
@@ -41,7 +45,7 @@
       </div>
       <div style="display:flex;gap:10px;margin-bottom:18px">
         <input v-model="text" class="input" :placeholder="replyTo ? `回复 @${replyTo.nickname || '爪友'}...` : '说点温暖的话...'" @keyup.enter="onComment" />
-        <button class="btn btn-primary btn-sm" style="flex-shrink:0" @click="onComment">发送</button>
+        <button class="btn btn-primary btn-sm" style="flex-shrink:0" :disabled="commenting" @click="onComment">{{ commenting ? '发送中...' : '发送' }}</button>
       </div>
       <div v-if="comments.length">
         <div v-for="c in comments" :key="c.id" class="c-item">
@@ -81,7 +85,7 @@
         <textarea v-model="reason" class="textarea" rows="3" placeholder="请说明举报原因"></textarea>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px">
           <button class="btn btn-outline" @click="reportOpen = false">取消</button>
-          <button class="btn btn-primary" @click="onReport">提交举报</button>
+          <button class="btn btn-primary" :disabled="reporting" @click="onReport">{{ reporting ? '提交中...' : '提交举报' }}</button>
         </div>
       </div>
     </div>
@@ -94,10 +98,13 @@ import { useRoute, useRouter } from 'vue-router'
 import http, { toast } from '@/api/http'
 import { useUserStore } from '@/stores/user'
 
+import { useModalBehavior } from '@/utils/modal'
+
 const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const post = ref(null)
+const loading = ref(true)
 const comments = ref([])
 const commentPage = ref(1)
 const commentSize = 20
@@ -107,7 +114,14 @@ const replyTo = ref(null)
 const text = ref('')
 const reportOpen = ref(false)
 const reason = ref('')
+const likeLoading = ref(false)
+const followLoading = ref(false)
+const commenting = ref(false)
+const deletingPost = ref(false)
+const reporting = ref(false)
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
+
+useModalBehavior(reportOpen, () => { if (!reporting.value) reportOpen.value = false })
 
 async function loadComments(p = commentPage.value) {
   commentPage.value = p
@@ -119,6 +133,7 @@ async function loadComments(p = commentPage.value) {
 }
 
 async function load() {
+  loading.value = true
   try {
     post.value = await http.get(`/api/posts/${route.params.id}`)
     await loadComments(1)
@@ -126,6 +141,8 @@ async function load() {
     post.value = null
     comments.value = []
     commentTotal.value = 0
+  } finally {
+    loading.value = false
   }
 }
 
@@ -136,40 +153,64 @@ function startReply(c) {
 
 async function onLike() {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
-  const res = await http.post(`/api/posts/${post.value.id}/like`)
-  post.value.liked = res.liked
-  post.value.likeCount = res.likeCount
+  if (likeLoading.value) return
+  likeLoading.value = true
+  try {
+    const res = await http.post(`/api/posts/${post.value.id}/like`)
+    post.value.liked = res.liked
+    post.value.likeCount = res.likeCount
+  } finally {
+    likeLoading.value = false
+  }
 }
 
 async function toggleFollow() {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
-  if (post.value.followed) {
-    await http.delete(`/api/follow/${post.value.userId}`)
-    post.value.followed = false
-  } else {
-    await http.post(`/api/follow/${post.value.userId}`)
-    post.value.followed = true
+  if (followLoading.value) return
+  followLoading.value = true
+  try {
+    if (post.value.followed) {
+      await http.delete(`/api/follow/${post.value.userId}`)
+      post.value.followed = false
+    } else {
+      await http.post(`/api/follow/${post.value.userId}`)
+      post.value.followed = true
+    }
+  } finally {
+    followLoading.value = false
   }
 }
 
 async function onComment() {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
+  if (commenting.value) return
   if (!text.value.trim()) return toast('请输入评论')
-  await http.post(`/api/posts/${post.value.id}/comments`, {
-    content: text.value.trim(),
-    parentId: replyTo.value ? replyTo.value.id : 0,
-  })
-  text.value = ''
-  replyTo.value = null
-  toast('评论成功')
-  loadComments(1)
+  commenting.value = true
+  try {
+    await http.post(`/api/posts/${post.value.id}/comments`, {
+      content: text.value.trim(),
+      parentId: replyTo.value ? replyTo.value.id : 0,
+    })
+    text.value = ''
+    replyTo.value = null
+    toast('评论成功')
+    await loadComments(1)
+  } finally {
+    commenting.value = false
+  }
 }
 
 async function onDeletePost() {
+  if (deletingPost.value) return
   if (!window.confirm('确认删除这条动态吗？')) return
-  await http.delete(`/api/posts/${post.value.id}`)
-  toast('动态已删除')
-  router.replace('/community')
+  deletingPost.value = true
+  try {
+    await http.delete(`/api/posts/${post.value.id}`)
+    toast('动态已删除')
+    router.replace('/community')
+  } finally {
+    deletingPost.value = false
+  }
 }
 
 async function onDeleteComment(cid) {
@@ -180,11 +221,17 @@ async function onDeleteComment(cid) {
 }
 
 async function onReport() {
+  if (reporting.value) return
   if (!reason.value.trim()) return toast('请填写举报原因')
-  await http.post(`/api/posts/${post.value.id}/report`, { reason: reason.value.trim() })
-  reportOpen.value = false
-  reason.value = ''
-  toast('举报已提交，感谢共同维护社区环境')
+  reporting.value = true
+  try {
+    await http.post(`/api/posts/${post.value.id}/report`, { reason: reason.value.trim() })
+    reportOpen.value = false
+    reason.value = ''
+    toast('举报已提交，感谢共同维护社区环境')
+  } finally {
+    reporting.value = false
+  }
 }
 
 onMounted(load)
@@ -198,8 +245,9 @@ onMounted(load)
 .p-topic { margin: -8px 0 16px; }
 .u-avatar {
   width: 40px; height: 40px; border-radius: 50%; background: var(--color-primary-soft);
-  color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-weight: 700;
+  color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-weight: 700; overflow: hidden; flex-shrink: 0;
 }
+.u-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .p-body { font-size: 16px; line-height: 1.8; white-space: pre-wrap; margin-bottom: 18px; }
 .pd-imgs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
 .pd-imgs.single { grid-template-columns: 1fr; }

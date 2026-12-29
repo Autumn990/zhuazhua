@@ -58,7 +58,7 @@
         </div>
       </div>
       <div class="f-item"><label>归属救助站 *</label>
-        <select v-model.number="form.shelterId" class="mp-select" :disabled="isEdit && !!form.shelterId">
+        <select v-model.number="form.shelterId" class="mp-select" :disabled="isEdit && submissionStatus !== 2 && !!form.shelterId">
           <option :value="null" disabled>请选择负责审核的救助站</option>
           <option v-for="s in shelters" :key="s.id" :value="s.id">{{ s.name }}（{{ s.address || '地址未填' }}）</option>
         </select>
@@ -93,6 +93,7 @@ const router = useRouter()
 const isEdit = !!route.query.id
 const uploading = ref(false)
 const submitting = ref(false)
+const submissionStatus = ref(null)
 const rejectReason = ref('')
 const shelters = ref([])
 
@@ -122,6 +123,7 @@ onMounted(async () => {
       router.replace('/pages/user/my-pets')
       return
     }
+    submissionStatus.value = d.status
     Object.assign(form, {
       name: d.name, shelterId: d.shelterId ?? null, species: d.species || '猫', breed: d.breed || '', gender: d.gender ?? 0,
       ageMonth: d.ageMonth ?? null, size: d.size || '中', city: d.city || form.city,

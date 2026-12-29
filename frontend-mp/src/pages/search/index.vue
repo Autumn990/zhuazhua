@@ -70,7 +70,7 @@
           <img v-if="po.cover || (po.images && po.images.length)" :src="po.cover || po.images[0]" class="h-pic" alt="" />
           <div class="h-body">
             <span v-if="po.topic" class="mp-tag orange"># {{ po.topic }}</span>
-            <div style="font-size:13px;margin:6px 0">{{ po.content.slice(0, 50) }}</div>
+            <div style="font-size:13px;margin:6px 0">{{ (po.content || '').slice(0, 50) }}</div>
             <div class="muted" style="font-size:11px">{{ po.nickname || '爪友' }} · ❤️ {{ po.likeCount }}</div>
           </div>
         </router-link>
@@ -90,7 +90,17 @@ const searched = ref(false)
 const pets = ref([])
 const products = ref([])
 const posts = ref([])
-const history = ref(JSON.parse(localStorage.getItem('zz_search_hist') || '["橘子","奶糖","宠物粮"]'))
+let reqSeq = 0
+
+function loadHistory() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem('zz_search_hist') || '["橘子","奶糖","宠物粮"]')
+    return Array.isArray(parsed) ? parsed : ['橘子', '奶糖', '宠物粮']
+  } catch {
+    return ['橘子', '奶糖', '宠物粮']
+  }
+}
+const history = ref(loadHistory())
 const hots = ['橘子', '阳光救助站', '幼猫领养', '豆包', '驱虫药', '保暖窝']
 
 function clearHistory() { history.value = []; localStorage.removeItem('zz_search_hist') }
@@ -98,9 +108,11 @@ function clearHistory() { history.value = []; localStorage.removeItem('zz_search
 async function doSearch() {
   if (!kw.value.trim()) return
   const k = kw.value.trim()
+  const seq = ++reqSeq
   history.value = [k, ...history.value.filter((x) => x !== k)].slice(0, 6)
   localStorage.setItem('zz_search_hist', JSON.stringify(history.value))
   const res = await http.get('/api/search', { params: { keyword: k } })
+  if (seq !== reqSeq) return
   pets.value = res.pets || []
   products.value = res.products || []
   posts.value = res.posts || []

@@ -10,6 +10,11 @@
 
     <div class="card filter-card">
       <div class="filter-row">
+        <span class="f-label">范围</span>
+        <button class="pill" :class="{ active: q.city === currentCity }" @click="setFilter('city', currentCity)">{{ currentCity }}</button>
+        <button class="pill" :class="{ active: !q.city }" @click="setFilter('city', '')">全国</button>
+      </div>
+      <div class="filter-row">
         <span class="f-label">物种</span>
         <button v-for="v in ['', '猫', '狗', '其他']" :key="v" class="pill" :class="{ active: q.species === v }" @click="setFilter('species', v)">
           {{ v || '全部' }}
@@ -37,16 +42,21 @@
       </div>
     </div>
 
-    <div v-if="list.length" class="pet-grid">
+    <div v-if="loading" class="empty-box">正在加载待领养毛孩子...</div>
+    <div v-else-if="loadError" class="empty-box">
+      <div style="margin-bottom:10px">{{ loadError }}</div>
+      <button class="btn btn-primary btn-sm" @click="load(q.page)">重新加载</button>
+    </div>
+    <div v-else-if="list.length" class="pet-grid">
       <router-link v-for="p in list" :key="p.id" :to="`/pets/${p.id}`" class="card pet-card">
         <div class="pet-cover">
           <span class="status-tag" :class="stClass(p.status)">{{ stText(p.status) }}</span>
-          <img :src="p.cover || '/static/pet/orange.jpg'" :alt="p.name" class="cover-img" />
+          <img :src="p.cover || '/static/pet/orange.jpg'" :alt="p.name" class="cover-img" loading="lazy" @error="onImgErr" />
         </div>
         <div class="pet-body">
           <div class="name-row">
             <strong>{{ p.name }}</strong>
-            <span class="muted" style="font-size:12px">{{ p.ageMonth }}月 · {{ p.gender === 1 ? '公' : p.gender === 2 ? '母' : '未知' }}</span>
+            <span class="muted" style="font-size:12px">{{ p.ageMonth ?? '-' }}月 · {{ p.gender === 1 ? '公' : p.gender === 2 ? '母' : '未知' }}</span>
           </div>
           <div class="tags">
             <span v-if="p.neutered" class="tag tag-green">已绝育</span>
@@ -69,23 +79,74 @@
 
 <script setup>
 import { onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import http from '@/api/http'
+import { currentCity } from '@/utils/city'
 
 const route = useRoute()
+const router = useRouter()
 const list = ref([])
 const total = ref(0)
-const q = reactive({ species: '', gender: undefined, neutered: undefined, vaccinated: undefined, keyword: route.query.keyword || '', page: 1, pageSize: 12 })
+const loading = ref(false)
+const loadError = ref('')
+const numOrUndef = (v) => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined)
+const q = reactive({
+  city: typeof route.query.city === 'string' ? route.query.city : '',
+  species: typeof route.query.species === 'string' ? route.query.species : '',
+  gender: numOrUndef(route.query.gender),
+  neutered: numOrUndef(route.query.neutered),
+  vaccinated: numOrUndef(route.query.vaccinated),
+  keyword: typeof route.query.keyword === 'string' ? route.query.keyword : '',
+  page: Math.max(1, Number(route.query.page) || 1),
+  pageSize: 12,
+})
 
 const stText = (s) => ({ 0: '待领养', 1: '审核中', 2: '已领养' }[s] || '待领养')
 const stClass = (s) => ({ 0: 'green', 1: 'orange', 2: 'gray' }[s] || 'green')
 
+function onImgErr(e) {
+  if (e.target && !e.target.dataset.fb) {
+    e.target.dataset.fb = '1'
+    e.target.src = '/static/pet/orange.jpg'
+  }
+}
+
+function syncUrl() {
+  const query = {}
+  if (q.city) query.city = q.city
+  if (q.species) query.species = q.species
+  if (q.gender !== undefined) query.gender = String(q.gender)
+  if (q.neutered !== undefined) query.neutered = String(q.neutered)
+  if (q.vaccinated !== undefined) query.vaccinated = String(q.vaccinated)
+  if (q.keyword) query.keyword = q.keyword
+  if (q.page > 1) query.page = String(q.page)
+  router.replace({ query })
+}
+
 async function load(p = 1) {
   q.page = p
   q.keyword = (q.keyword || '').trim()
-  const res = await http.get('/api/pets', { params: { ...q, species: q.species || undefined, keyword: q.keyword || undefined } })
-  list.value = res.list || []
-  total.value = res.total || 0
+  syncUrl()
+  loading.value = true
+  loadError.value = ''
+  try {
+    const res = await http.get('/api/pets', {
+      params: {
+        ...q,
+        city: q.city || undefined,
+        species: q.species || undefined,
+        keyword: q.keyword || undefined,
+      },
+    })
+    list.value = res.list || []
+    total.value = res.total || 0
+  } catch (err) {
+    list.value = []
+    total.value = 0
+    loadError.value = err?.message || '加载失败，请稍后重试'
+  } finally {
+    loading.value = false
+  }
 }
 
 function setFilter(k, v) {
@@ -93,8 +154,14 @@ function setFilter(k, v) {
   load(1)
 }
 
-watch(() => route.query.keyword, (v) => { q.keyword = v || ''; load(1) })
-onMounted(() => load(1))
+watch(() => route.query.keyword, (v) => {
+  const next = typeof v === 'string' ? v : ''
+  if (next !== q.keyword) { q.keyword = next; load(1) }
+})
+watch(currentCity, (c) => {
+  if (q.city) { q.city = c; load(1) }
+})
+onMounted(() => load(q.page))
 </script>
 
 <style scoped>

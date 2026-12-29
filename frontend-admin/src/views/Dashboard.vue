@@ -123,8 +123,13 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { LineChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import http from '@/api/http'
+
+echarts.use([LineChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const kpi = reactive({
   totalPets: 0, waitingPets: 0, adoptedPets: 0, pendingApplications: 0,
@@ -161,13 +166,15 @@ function onResize() {
 }
 
 onMounted(async () => {
-  const [d, apps] = await Promise.all([
-    http.get('/admin/dashboard'),
-    http.get('/admin/adoptions', { params: { status: 0, page: 1, size: 5 } }),
-  ])
-  Object.assign(kpi, d)
-  pendingApps.value = apps.list || []
-  await loadTrend()
+  try {
+    const [d, apps] = await Promise.all([
+      http.get('/admin/dashboard'),
+      http.get('/admin/adoptions', { params: { status: 0, page: 1, size: 5 } }),
+    ])
+    Object.assign(kpi, d)
+    pendingApps.value = apps.list || []
+    await loadTrend()
+  } catch { /* error shown by interceptor */ }
   window.addEventListener('resize', onResize)
 })
 

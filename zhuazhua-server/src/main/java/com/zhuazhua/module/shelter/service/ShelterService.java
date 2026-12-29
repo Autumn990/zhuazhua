@@ -129,13 +129,17 @@ public class ShelterService {
         m.put("waitingPets", petMapper.selectCount(new LambdaQueryWrapper<Pet>().eq(Pet::getStatus, 0)));
         m.put("adoptedPets", petMapper.selectCount(new LambdaQueryWrapper<Pet>().eq(Pet::getStatus, 2)));
         m.put("pendingApplications", appMapper.selectCount(new LambdaQueryWrapper<AdoptionApplication>().eq(AdoptionApplication::getStatus, 0)));
-        m.put("todayOrders", orderMapper.selectCount(new LambdaQueryWrapper<MallOrder>().ge(MallOrder::getCreateTime, today)));
+        m.put("todayOrders", orderMapper.selectCount(new LambdaQueryWrapper<MallOrder>()
+                .ge(MallOrder::getCreateTime, today)
+                .notIn(MallOrder::getStatus, MallOrder.FAILED, MallOrder.CANCELLED)));
         m.put("toShipOrders", orderMapper.selectCount(new LambdaQueryWrapper<MallOrder>().eq(MallOrder::getStatus, MallOrder.PENDING_SHIP)));
         m.put("ongoingActivities", activityMapper.selectCount(new LambdaQueryWrapper<FlashActivity>()
                 .eq(FlashActivity::getStatus, 1).le(FlashActivity::getStartTime, now).ge(FlashActivity::getEndTime, now)));
         m.put("pendingReports", reportMapper.selectCount(new LambdaQueryWrapper<PostReport>().eq(PostReport::getStatus, 0)));
         if (supplyOrderMapper != null) {
-            m.put("todaySupplyOrders", supplyOrderMapper.selectCount(new LambdaQueryWrapper<SupplyOrder>().ge(SupplyOrder::getCreateTime, today)));
+            m.put("todaySupplyOrders", supplyOrderMapper.selectCount(new LambdaQueryWrapper<SupplyOrder>()
+                    .ge(SupplyOrder::getCreateTime, today)
+                    .ne(SupplyOrder::getStatus, SupplyOrder.CANCELLED)));
             m.put("toShipSupplyOrders", supplyOrderMapper.selectCount(new LambdaQueryWrapper<SupplyOrder>().eq(SupplyOrder::getStatus, SupplyOrder.PENDING_SHIP)));
         }
         if (submissionMapper != null) {
@@ -180,10 +184,14 @@ public class ShelterService {
                             .eq(AdoptionApplication::getShelterId, sid).eq(AdoptionApplication::getStatus, 1)
                             .ge(AdoptionApplication::getReviewTime, start).lt(AdoptionApplication::getReviewTime, end));
                     long newOrders = orderMapper.selectCount(new LambdaQueryWrapper<MallOrder>()
-                            .eq(MallOrder::getShelterId, sid).ge(MallOrder::getCreateTime, start).lt(MallOrder::getCreateTime, end));
+                            .eq(MallOrder::getShelterId, sid)
+                            .ge(MallOrder::getCreateTime, start).lt(MallOrder::getCreateTime, end)
+                            .notIn(MallOrder::getStatus, MallOrder.FAILED, MallOrder.CANCELLED));
                     if (supplyOrderMapper != null) {
                         newOrders += supplyOrderMapper.selectCount(new LambdaQueryWrapper<SupplyOrder>()
-                                .eq(SupplyOrder::getShelterId, sid).ge(SupplyOrder::getCreateTime, start).lt(SupplyOrder::getCreateTime, end));
+                                .eq(SupplyOrder::getShelterId, sid)
+                                .ge(SupplyOrder::getCreateTime, start).lt(SupplyOrder::getCreateTime, end)
+                                .ne(SupplyOrder::getStatus, SupplyOrder.CANCELLED));
                     }
                     DailyStat exist = statMapper.selectOne(new LambdaQueryWrapper<DailyStat>()
                             .eq(DailyStat::getShelterId, sid).eq(DailyStat::getStatDate, yesterday));
@@ -247,9 +255,13 @@ public class ShelterService {
                 row.put("newApplications", appMapper.selectCount(new LambdaQueryWrapper<AdoptionApplication>().ge(AdoptionApplication::getCreateTime, st)));
                 row.put("adopted", appMapper.selectCount(new LambdaQueryWrapper<AdoptionApplication>()
                         .eq(AdoptionApplication::getStatus, 1).ge(AdoptionApplication::getReviewTime, st)));
-                long todayOrders = orderMapper.selectCount(new LambdaQueryWrapper<MallOrder>().ge(MallOrder::getCreateTime, st));
+                long todayOrders = orderMapper.selectCount(new LambdaQueryWrapper<MallOrder>()
+                        .ge(MallOrder::getCreateTime, st)
+                        .notIn(MallOrder::getStatus, MallOrder.FAILED, MallOrder.CANCELLED));
                 if (supplyOrderMapper != null) {
-                    todayOrders += supplyOrderMapper.selectCount(new LambdaQueryWrapper<SupplyOrder>().ge(SupplyOrder::getCreateTime, st));
+                    todayOrders += supplyOrderMapper.selectCount(new LambdaQueryWrapper<SupplyOrder>()
+                            .ge(SupplyOrder::getCreateTime, st)
+                            .ne(SupplyOrder::getStatus, SupplyOrder.CANCELLED));
                 }
                 row.put("newOrders", todayOrders);
                 Integer todayPv = readPv(UserHolder.shelterScope(), today);
@@ -276,18 +288,22 @@ public class ShelterService {
             st.add(e);
         }
         m.put("petStatus", st);
-        List<Long> orderProductIds = new ArrayList<>();
-        orderMapper.selectList(new LambdaQueryWrapper<MallOrder>().select(MallOrder::getProductId))
-                .forEach(o -> orderProductIds.add(o.getProductId()));
+        Map<Long, Long> productCounts = new HashMap<>();
+        accumulateProductCounts(orderMapper.selectMaps(new QueryWrapper<MallOrder>()
+                .select("product_id", "COUNT(*) AS cnt")
+                .notIn("status", MallOrder.FAILED, MallOrder.CANCELLED)
+                .groupBy("product_id")), productCounts);
         if (supplyOrderMapper != null) {
-            supplyOrderMapper.selectList(new LambdaQueryWrapper<SupplyOrder>().select(SupplyOrder::getProductId))
-                    .forEach(o -> orderProductIds.add(o.getProductId()));
+            accumulateProductCounts(supplyOrderMapper.selectMaps(new QueryWrapper<SupplyOrder>()
+                    .select("product_id", "COUNT(*) AS cnt")
+                    .ne("status", SupplyOrder.CANCELLED)
+                    .groupBy("product_id")), productCounts);
         }
-        Set<Long> pidSet = orderProductIds.stream().filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> pidSet = productCounts.keySet();
         Map<Long, String> cat = pidSet.isEmpty() ? Map.of() : productMapper.selectBatchIds(pidSet)
                 .stream().collect(Collectors.toMap(MallProduct::getId, MallProduct::getCategory));
-        Map<String, Long> cnt = orderProductIds.stream().filter(Objects::nonNull)
-                .collect(Collectors.groupingBy(pid -> cat.getOrDefault(pid, "其他"), Collectors.counting()));
+        Map<String, Long> cnt = new LinkedHashMap<>();
+        productCounts.forEach((pid, c) -> cnt.merge(cat.getOrDefault(pid, "其他"), c, Long::sum));
         m.put("orderCategory", cnt.entrySet().stream().map(e -> {
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("name", e.getKey());
@@ -297,24 +313,44 @@ public class ShelterService {
         return m;
     }
 
+    private static void accumulateProductCounts(List<Map<String, Object>> rows, Map<Long, Long> target) {
+        if (rows == null) {
+            return;
+        }
+        for (Map<String, Object> r : rows) {
+            if (r == null) continue;
+            Object pidObj = r.containsKey("product_id") ? r.get("product_id") : r.get("PRODUCT_ID");
+            Object cntObj = r.containsKey("cnt") ? r.get("cnt") : r.get("CNT");
+            if (pidObj instanceof Number && cntObj instanceof Number) {
+                target.merge(((Number) pidObj).longValue(), ((Number) cntObj).longValue(), Long::sum);
+            }
+        }
+    }
+
     /** 与本救助站有业务往来的用户（合并领养申请、公益订单、用品订单与送养申请，限制最大返回数）。 */
     public List<User> relatedUsers(String keyword) {
         Set<Long> ids = new HashSet<>();
-        appMapper.selectList(new LambdaQueryWrapper<AdoptionApplication>().select(AdoptionApplication::getUserId))
-                .forEach(a -> ids.add(a.getUserId()));
-        orderMapper.selectList(new LambdaQueryWrapper<MallOrder>().select(MallOrder::getUserId))
-                .forEach(o -> ids.add(o.getUserId()));
+        appMapper.selectList(new LambdaQueryWrapper<AdoptionApplication>().select(AdoptionApplication::getUserId)
+                        .groupBy(AdoptionApplication::getUserId).last("LIMIT 500"))
+                .forEach(a -> { if (a.getUserId() != null) ids.add(a.getUserId()); });
+        orderMapper.selectList(new LambdaQueryWrapper<MallOrder>().select(MallOrder::getUserId)
+                        .groupBy(MallOrder::getUserId).last("LIMIT 500"))
+                .forEach(o -> { if (o.getUserId() != null) ids.add(o.getUserId()); });
         if (supplyOrderMapper != null) {
-            supplyOrderMapper.selectList(new LambdaQueryWrapper<SupplyOrder>().select(SupplyOrder::getUserId))
-                    .forEach(o -> ids.add(o.getUserId()));
+            supplyOrderMapper.selectList(new LambdaQueryWrapper<SupplyOrder>().select(SupplyOrder::getUserId)
+                            .groupBy(SupplyOrder::getUserId).last("LIMIT 500"))
+                    .forEach(o -> { if (o.getUserId() != null) ids.add(o.getUserId()); });
         }
         if (submissionMapper != null) {
             Long sid = com.zhuazhua.security.UserHolder.shelterScope();
-            LambdaQueryWrapper<PetSubmission> sw = new LambdaQueryWrapper<PetSubmission>().select(PetSubmission::getUserId);
+            LambdaQueryWrapper<PetSubmission> sw = new LambdaQueryWrapper<PetSubmission>()
+                    .select(PetSubmission::getUserId)
+                    .groupBy(PetSubmission::getUserId)
+                    .last("LIMIT 500");
             if (sid != null) {
                 sw.eq(PetSubmission::getShelterId, sid);
             }
-            submissionMapper.selectList(sw).forEach(s -> ids.add(s.getUserId()));
+            submissionMapper.selectList(sw).forEach(s -> { if (s.getUserId() != null) ids.add(s.getUserId()); });
         }
         if (ids.isEmpty()) {
             return new ArrayList<>();
@@ -356,7 +392,7 @@ public class ShelterService {
         return profile(shelterId);
     }
 
-    /** 提交认证材料：未认证(0)/审核中(1)可提交；已认证(2)禁止直接覆写降级。 */
+    /** 提交认证材料：未认证(0)/审核中(1)可提交；已认证(2)禁止直接覆写降级；强制校验私有上传路径前缀。 */
     public void submitCert(Long shelterId, String certImage) {
         if (!StringUtils.hasText(certImage)) {
             throw new BizException("请上传认证材料");
@@ -364,6 +400,9 @@ public class ShelterService {
         String trimmed = certImage.trim();
         if (trimmed.length() > 255) {
             throw new BizException("认证材料地址最多 255 字符");
+        }
+        if (!trimmed.startsWith("/admin/shelter/cert/file/")) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请通过认证上传接口提交材料图片");
         }
         Shelter current = profile(shelterId);
         if (current.getCertStatus() != null && current.getCertStatus() == 2) {
@@ -376,9 +415,12 @@ public class ShelterService {
         shelterMapper.updateById(s);
     }
 
-    /** 平台超管审核救助站机构认证：approve=true -> 已认证(2)，false -> 未认证(0)。 */
+    /** 平台超管审核救助站机构认证：approve=true 仅允许审核中(1) -> 已认证(2)，false -> 未认证(0)。 */
     public void reviewCert(Long shelterId, boolean approve, String remark) {
         Shelter current = profile(shelterId);
+        if (approve && (current.getCertStatus() == null || current.getCertStatus() != 1)) {
+            throw new BizException(ErrorCode.CONFLICT, "仅审核中的救助站可通过认证");
+        }
         int to = approve ? 2 : 0;
         Shelter s = new Shelter();
         s.setId(current.getId());

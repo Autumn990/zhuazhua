@@ -4,8 +4,11 @@ import cn.hutool.json.JSONUtil;
 import com.zhuazhua.common.ErrorCode;
 import com.zhuazhua.common.Result;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.util.ServletRequestPathUtils;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -28,7 +31,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (user == null) {
             return reject(resp, 401, ErrorCode.UNAUTHORIZED);
         }
-        boolean adminPath = req.getRequestURI().startsWith("/admin/");
+        boolean adminPath = isAdminRequest(req, hm);
         RequireRole rr = findRequireRole(hm);
         String[] roles = rr != null ? rr.value()
                 : adminPath ? new String[]{LoginUser.ROLE_SHELTER_ADMIN} : null;
@@ -48,6 +51,35 @@ public class AuthInterceptor implements HandlerInterceptor {
             }
         }
         return true;
+    }
+
+    private static boolean isAdminRequest(HttpServletRequest req, HandlerMethod hm) {
+        Object best = req.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        if (best instanceof String && isAdminPath((String) best)) {
+            return true;
+        }
+        if (ServletRequestPathUtils.hasParsedRequestPath(req)) {
+            String within = ServletRequestPathUtils.getParsedRequestPath(req).pathWithinApplication().value();
+            if (isAdminPath(within)) {
+                return true;
+            }
+        }
+        RequestMapping rm = AnnotatedElementUtils.findMergedAnnotation(hm.getBeanType(), RequestMapping.class);
+        if (rm != null && Arrays.stream(rm.path()).anyMatch(AuthInterceptor::isAdminPath)) {
+            return true;
+        }
+        String uri = req.getRequestURI();
+        if (uri != null) {
+            String normalized = uri.replaceAll(";[^/]*", "").replaceAll("/+", "/");
+            if (isAdminPath(normalized)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isAdminPath(String path) {
+        return path != null && (path.equals("/admin") || path.startsWith("/admin/"));
     }
 
     private static <A extends java.lang.annotation.Annotation> boolean hasAnnotation(HandlerMethod hm, Class<A> c) {

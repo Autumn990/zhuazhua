@@ -103,7 +103,7 @@ async function openPreview(row) {
       previewMsg.value = '认证材料加载失败或文件不存在'
     }
   } else {
-    previewUrl.value = raw
+    previewMsg.value = '非法认证材料路径，已拒绝加载外部资源'
   }
 }
 
@@ -115,6 +115,7 @@ async function review(row, approve) {
   )
   await http.post(`/admin/platform/shelters/${row.id}/cert/review`, { approve, remark: value || '' })
   ElMessage.success(approve ? '已通过认证' : '已驳回认证')
+  window.dispatchEvent(new Event('admin-pending-changed'))
   load()
 }
 

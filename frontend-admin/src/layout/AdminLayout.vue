@@ -1,7 +1,8 @@
 <template>
   <div class="admin-shell">
-    <aside class="sidebar">
-      <div class="brand" @click="$router.push(homePath)">
+    <div v-if="mobileMenuOpen" class="mobile-mask" @click="mobileMenuOpen = false"></div>
+    <aside class="sidebar" :class="{ open: mobileMenuOpen }">
+      <div class="brand" @click="mobileMenuOpen = false; $router.push(homePath)">
         <BrandLogo :size="36" />
         <div class="brand-text">
           <div class="brand-name">爪爪星球 <span class="admin-pill">{{ isPlatformAdmin ? 'PLATFORM' : 'ADMIN' }}</span></div>
@@ -16,10 +17,11 @@
           :to="item.path"
           class="nav-item"
           :class="{ active: activePath === item.path }"
+          @click="mobileMenuOpen = false"
         >
           <el-icon class="nav-icon"><component :is="item.icon" /></el-icon>
           <span>{{ item.label }}</span>
-          <span v-if="!isPlatformAdmin && item.path === '/pet-reviews' && pendingReviews > 0" class="nav-badge">{{ pendingReviews }}</span>
+          <span v-if="badgeCount(item.path) > 0" class="nav-badge" :title="`待处理 ${badgeCount(item.path)} 项`">{{ fmtBadge(badgeCount(item.path)) }}</span>
         </router-link>
       </nav>
 
@@ -39,6 +41,9 @@
     <div class="main-wrap">
       <header class="topbar">
         <div class="topbar-left">
+          <el-button class="mobile-menu-btn" text size="small" aria-label="展开菜单" @click="mobileMenuOpen = !mobileMenuOpen">
+            <el-icon><component :is="mobileMenuOpen ? 'Fold' : 'Expand'" /></el-icon>
+          </el-button>
           <span class="crumb-parent">{{ $route.meta.title }}</span>
           <span class="crumb-sep">/</span>
           <span class="crumb-curr">{{ $route.meta.sub }}</span>
@@ -59,9 +64,11 @@
           >
             <template #prefix><el-icon><Search /></el-icon></template>
           </el-input>
-          <el-button v-if="!isPlatformAdmin" size="small" plain @click="$router.push('/settings')">
-            <el-icon><Setting /></el-icon>
-          </el-button>
+          <el-tooltip v-if="!isPlatformAdmin" content="救助站设置" placement="bottom">
+            <el-button size="small" plain aria-label="救助站设置" @click="$router.push('/settings')">
+              <el-icon><Setting /></el-icon>
+            </el-button>
+          </el-tooltip>
           <div class="top-user">
             <span class="avatar-dot sm">{{ (auth.user?.nickname || '管').slice(0, 1) }}</span>
             <div class="top-user-meta">
@@ -81,7 +88,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import BrandLogo from '@/components/BrandLogo.vue'
@@ -91,6 +98,7 @@ const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const kw = ref('')
+const mobileMenuOpen = ref(false)
 
 const isPlatformAdmin = computed(() => auth.user?.role === 'PLATFORM_ADMIN')
 const homePath = computed(() => (isPlatformAdmin.value ? '/platform/certs' : '/dashboard'))
@@ -120,15 +128,63 @@ const platformMenus = [
 
 const menus = computed(() => (isPlatformAdmin.value ? platformMenus : shelterMenus))
 
-const pendingReviews = ref(0)
-async function refreshPendingReviews() {
-  if (isPlatformAdmin.value) return
+const pendingCounts = reactive({
+  '/pet-reviews': 0,
+  '/adoptions': 0,
+  '/orders': 0,
+  '/supply-orders': 0,
+  '/community': 0,
+  '/platform/certs': 0,
+})
+let pollTimer = null
+
+function badgeCount(path) {
+  return pendingCounts[path] || 0
+}
+function fmtBadge(n) {
+  return n > 99 ? '99+' : String(n)
+}
+
+async function refreshPending() {
+  if (!auth.token) return
   try {
-    pendingReviews.value = await http.get('/admin/pet-submissions/pending-count')
+    if (isPlatformAdmin.value) {
+      const rows = await http.get('/admin/platform/shelters/certs', { params: { certStatus: 1 }, silent: true })
+      pendingCounts['/platform/certs'] = Array.isArray(rows) ? rows.length : 0
+    } else {
+      const d = await http.get('/admin/dashboard', { silent: true })
+      pendingCounts['/pet-reviews'] = Number(d?.pendingSubmissions || 0)
+      pendingCounts['/adoptions'] = Number(d?.pendingApplications || 0)
+      pendingCounts['/orders'] = Number(d?.toShipOrders || 0)
+      pendingCounts['/supply-orders'] = Number(d?.toShipSupplyOrders || 0)
+      pendingCounts['/community'] = Number(d?.pendingReports || 0)
+    }
   } catch { /* ignore */ }
 }
-watch(() => route.path, refreshPendingReviews)
-onUnmounted(() => window.removeEventListener('pet-review-changed', refreshPendingReviews))
+
+function onVisibility() {
+  if (!document.hidden) refreshPending()
+}
+
+function onAuthExpired() {
+  auth.token = ''
+  auth.user = null
+  auth.shelter = null
+  router.replace('/login')
+}
+
+watch(() => route.path, () => { mobileMenuOpen.value = false; refreshPending() })
+onUnmounted(() => {
+  window.removeEventListener('admin-pending-changed', refreshPending)
+  window.removeEventListener('pet-review-changed', refreshPending)
+  window.removeEventListener('admin-auth-expired', onAuthExpired)
+  window.removeEventListener('focus', refreshPending)
+  document.removeEventListener('visibilitychange', onVisibility)
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+})
 
 const activePath = computed(() => route.meta.active || route.path)
 const scopeLabel = computed(() => (isPlatformAdmin.value
@@ -136,11 +192,16 @@ const scopeLabel = computed(() => (isPlatformAdmin.value
   : (auth.shelter?.name || `救助站 #${auth.user?.shelterId || '-'}`)))
 
 onMounted(() => {
-  if (!isPlatformAdmin.value) {
-    if (!auth.shelter) auth.fetchShelter()
-    refreshPendingReviews()
-    window.addEventListener('pet-review-changed', refreshPendingReviews)
-  }
+  if (!isPlatformAdmin.value && !auth.shelter) auth.fetchShelter()
+  refreshPending()
+  window.addEventListener('admin-pending-changed', refreshPending)
+  window.addEventListener('pet-review-changed', refreshPending)
+  window.addEventListener('admin-auth-expired', onAuthExpired)
+  window.addEventListener('focus', refreshPending)
+  document.addEventListener('visibilitychange', onVisibility)
+  pollTimer = setInterval(() => {
+    if (!document.hidden) refreshPending()
+  }, 30000)
 })
 
 function onSearch() {
@@ -221,6 +282,9 @@ async function onLogout() {
 .nav-badge {
   margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: #DF534B; color: #fff; font-size: 11px; line-height: 18px; text-align: center; font-weight: 600;
+}
+.nav-item.active .nav-badge {
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.7);
 }
 .nav-item {
   display: flex;
@@ -354,6 +418,8 @@ async function onLogout() {
   padding: 20px 24px 32px;
   flex: 1;
 }
+.mobile-menu-btn { display: none; }
+.mobile-mask { display: none; }
 @media (max-width: 1100px) {
   .topbar { padding: 0 12px; gap: 8px; }
   .topbar-left { overflow: hidden; min-width: 0; }
@@ -361,5 +427,15 @@ async function onLogout() {
   .crumb-parent, .crumb-sep { display: none; }
   .topbar-right :deep(.el-input) { width: 150px !important; }
   .content { padding: 16px 12px 24px; }
+}
+@media (max-width: 860px) {
+  .mobile-menu-btn { display: inline-flex; padding: 4px; }
+  .mobile-mask {
+    display: block; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: calc(var(--z-nav) - 1);
+  }
+  .sidebar { transform: translateX(-100%); transition: transform var(--transition-base); }
+  .sidebar.open { transform: translateX(0); box-shadow: var(--shadow-lg); }
+  .main-wrap { margin-left: 0; }
+  .top-user-meta { display: none; }
 }
 </style>

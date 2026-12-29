@@ -30,47 +30,109 @@
         </div>
       </div>
 
-      <div class="mp-card">
-        <strong style="font-size:14px;display:block;margin-bottom:8px">收货信息</strong>
-        <input v-model="form.receiver" class="mp-input" placeholder="收货人" style="margin-bottom:8px" />
-        <input v-model="form.receiverPhone" class="mp-input" placeholder="手机号" maxlength="11" style="margin-bottom:8px" />
-        <input v-model="form.address" class="mp-input" placeholder="收货地址" />
+      <div class="mp-card addr-card" @click="openSelectAddress">
+        <template v-if="selectedAddr">
+          <div class="addr-top">
+            <span>📍</span>
+            <strong>{{ selectedAddr.receiver }}</strong>
+            <span class="muted num">{{ selectedAddr.receiverPhone }}</span>
+            <span v-if="selectedAddr.isDefault === 1" class="mp-tag green">默认</span>
+            <span v-if="selectedAddr.tag" class="mp-tag orange">{{ selectedAddr.tag }}</span>
+            <span class="addr-switch">切换 ›</span>
+          </div>
+          <div class="addr-detail">{{ selectedAddr.address }}</div>
+        </template>
+        <template v-else>
+          <div class="addr-empty">
+            <span>📍 {{ hasLogin ? '暂未选择配送地址，点击添加' : '登录后自动加载默认地址' }}</span>
+            <span class="addr-switch">{{ hasLogin ? '去选择 ›' : '去登录 ›' }}</span>
+          </div>
+        </template>
       </div>
     </div>
 
     <div class="bottom-bar">
       <router-link to="/pages/order/list" class="b-ic"><span>📋</span><small>公益订单</small></router-link>
-      <button class="mp-btn mp-btn-primary" style="flex:1" :disabled="loading || !canGrab" @click="onGrab">
+      <button class="mp-btn mp-btn-primary" style="flex:1" :disabled="loading || !canGrab" @click="onGrabClick">
         {{ loading ? '抢购中...' : (canGrab ? `立即抢购 ¥${Number(act.flashPrice || 0).toFixed(2)}` : grabUnavailableText) }}
       </button>
     </div>
+
+    <AddressSheet
+      v-model="sheetOpen"
+      :addresses="addresses"
+      :selected-id="selectedAddrId"
+      :mode="sheetMode"
+      confirm-text="确认地址并立即抢购"
+      :submitting="loading"
+      :summary="{ title: act.title, subtitle: `每人限购 ${act.limitPerUser} 份`, priceText: `¥${Number(act.flashPrice || 0).toFixed(2)}` }"
+      @select="(a) => (selectedAddrId = a.id)"
+      @confirm="doGrab"
+      @refresh="loadAddresses"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { getToken, toast } from '@/utils/request'
+import AddressSheet from '@/components/AddressSheet.vue'
 
 const route = useRoute()
 const router = useRouter()
 const act = ref(null)
 const loading = ref(false)
-const form = reactive({ receiver: '', receiverPhone: '', address: '' })
+const addresses = ref([])
+const selectedAddrId = ref(null)
+const sheetOpen = ref(false)
+const sheetMode = ref('confirm')
+const hasLogin = computed(() => Boolean(getToken()))
+const selectedAddr = computed(() => addresses.value.find((a) => a.id === selectedAddrId.value) || null)
 const canGrab = computed(() => act.value?.phase === 'ONGOING' && Number(act.value?.remainStock) > 0)
 const grabUnavailableText = computed(() => act.value?.phase === 'NOT_WARMED' ? '活动暂不可抢，请联系管理员' : (act.value?.phase === 'NOT_STARTED' ? '活动尚未开始' : '当前不可抢购'))
 const pct = computed(() => (!act.value?.totalStock ? 0 : Math.min(100, Math.round(((act.value.totalStock - act.value.remainStock) / act.value.totalStock) * 100))))
 
-onMounted(async () => { act.value = await http.get(`/api/mall/activities/${route.query.id}`) })
+async function loadAddresses() {
+  if (!getToken()) { addresses.value = []; selectedAddrId.value = null; return }
+  try {
+    addresses.value = (await http.get('/api/addresses')) || []
+    if (!selectedAddrId.value || !addresses.value.some((a) => a.id === selectedAddrId.value)) {
+      const def = addresses.value.find((a) => a.isDefault === 1) || addresses.value[0]
+      selectedAddrId.value = def ? def.id : null
+    }
+  } catch { /* ignore */ }
+}
 
-async function onGrab() {
+onMounted(async () => {
+  act.value = await http.get(`/api/mall/activities/${route.query.id}`)
+  await loadAddresses()
+})
+
+function openSelectAddress() {
   if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
-  if (!form.receiver.trim()) return toast('请填写收货人')
-  if (!/^1[3-9]\d{9}$/.test(form.receiverPhone.trim())) return toast('请填写正确的 11 位手机号')
-  if (!form.address.trim()) return toast('请填写收货地址')
+  sheetMode.value = 'select'
+  sheetOpen.value = true
+}
+
+async function onGrabClick() {
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  if (!addresses.value.length) await loadAddresses()
+  sheetMode.value = 'confirm'
+  sheetOpen.value = true
+}
+
+async function doGrab(addr) {
+  if (!addr) return toast('请选择配送地址')
+  selectedAddrId.value = addr.id
   loading.value = true
   try {
-    const res = await http.post(`/api/mall/flash/${route.query.id}/grab`, form)
+    const res = await http.post(`/api/mall/flash/${route.query.id}/grab`, {
+      receiver: addr.receiver,
+      receiverPhone: addr.receiverPhone,
+      address: addr.address,
+    })
+    sheetOpen.value = false
     router.replace({
       path: '/pages/flash/result',
       query: { state: res.state, orderNo: res.orderNo || '', msg: res.message || '', title: act.value?.title || '', price: act.value?.flashPrice ?? 0 },
@@ -98,6 +160,11 @@ async function onGrab() {
   font-size: 12px; color: #A66524; margin-bottom: 10px;
 }
 .trust-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-brand-green); }
+.addr-card { cursor: pointer; }
+.addr-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin-bottom: 4px; }
+.addr-detail { font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; padding-left: 20px; }
+.addr-empty { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--color-text-secondary); }
+.addr-switch { margin-left: auto; font-size: 12px; color: var(--color-primary); font-weight: 600; }
 .bottom-bar {
   position: sticky; bottom: 0; background: #fff; border-top: 1px solid var(--color-border-default);
   padding: 10px 14px; display: flex; align-items: center; gap: 14px;

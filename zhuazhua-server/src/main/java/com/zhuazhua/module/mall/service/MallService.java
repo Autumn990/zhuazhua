@@ -24,12 +24,16 @@ import com.zhuazhua.module.user.mapper.UserMapper;
 import com.zhuazhua.module.user.service.MessageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -169,17 +173,27 @@ public class MallService {
     }
 
     public List<ActivityVO> activities(boolean onlyPublished, String city) {
-        List<FlashActivity> list = activityMapper.selectList(new LambdaQueryWrapper<FlashActivity>()
+        LambdaQueryWrapper<FlashActivity> qw = new LambdaQueryWrapper<FlashActivity>()
                 .eq(onlyPublished, FlashActivity::getStatus, 1)
                 .orderByDesc(FlashActivity::getStartTime)
-                .last("LIMIT 100"));
+                .last("LIMIT 100");
+        if (StringUtils.hasText(city)) {
+            String c = normalizeCity(city);
+            List<Long> shelterIds = shelterMapper.selectList(null).stream()
+                    .filter(sh -> c.equals(cityOfAddress(sh.getAddress())))
+                    .map(Shelter::getId)
+                    .collect(Collectors.toList());
+            if (shelterIds.isEmpty()) {
+                return new ArrayList<>();
+            }
+            qw.in(FlashActivity::getShelterId, shelterIds);
+        }
+        List<FlashActivity> list = activityMapper.selectList(qw);
         List<ActivityVO> vos = toVOs(list);
         if (!StringUtils.hasText(city)) {
             return vos;
         }
-        String c = normalizeCity(city);
         return vos.stream()
-                .filter(v -> c.equals(v.getCity()))
                 .sorted(Comparator.comparingInt((ActivityVO v) -> phaseRank(v.getPhase()))
                         .thenComparing(v -> v.getStartTime() == null ? LocalDateTime.MIN : v.getStartTime(), Comparator.reverseOrder()))
                 .collect(Collectors.toList());
@@ -294,9 +308,16 @@ public class MallService {
         Set<Long> shelterIds = list.stream().map(FlashActivity::getShelterId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, Shelter> shelters = shelterIds.isEmpty() ? Collections.emptyMap()
                 : shelterMapper.selectBatchIds(shelterIds).stream().collect(Collectors.toMap(Shelter::getId, x -> x));
-        // 批量 multiGet 读取 Redis 剩余库存，避免循环内 N 次网络往返
+        // 批量 multiGet 读取 Redis 剩余库存 + pipeline 批量检查 infoKey，避免循环内 N 次网络往返
         List<String> stockKeys = list.stream().map(a -> FlashService.stockKey(a.getId())).collect(Collectors.toList());
         List<String> stockVals = redis == null ? Collections.emptyList() : redis.opsForValue().multiGet(stockKeys);
+        List<Object> infoExists = redis == null ? Collections.emptyList()
+                : redis.executePipelined((RedisCallback<Object>) conn -> {
+                    for (FlashActivity a : list) {
+                        conn.exists(FlashService.infoKey(a.getId()).getBytes(StandardCharsets.UTF_8));
+                    }
+                    return null;
+                });
         LocalDateTime now = LocalDateTime.now();
         List<ActivityVO> out = new ArrayList<>();
         for (int i = 0; i < list.size(); i++) {
@@ -339,7 +360,7 @@ public class MallService {
                 phase = "ENDED";
             } else if (remain <= 0) {
                 phase = "SOLD_OUT";
-            } else if (redis != null && !Boolean.TRUE.equals(redis.hasKey(FlashService.infoKey(a.getId())))) {
+            } else if (redis != null && infoExists != null && i < infoExists.size() && !Boolean.TRUE.equals(infoExists.get(i))) {
                 phase = "NOT_WARMED";
             } else {
                 phase = "ONGOING";
@@ -406,9 +427,7 @@ public class MallService {
             throw new BizException(ErrorCode.CONFLICT, "当前订单状态不可取消");
         }
         activityMapper.restoreStock(o.getActivityId());
-        if (flashService != null) {
-            flashService.rollbackQualification(o.getActivityId(), uid);
-        }
+        rollbackQualificationAfterCommit(o.getActivityId(), uid);
         messageService.send(uid, "ORDER", "公益订单已取消", "订单 " + orderNo + " 已取消，库存已退回", orderNo);
     }
 
@@ -423,12 +442,26 @@ public class MallService {
             return false;
         }
         activityMapper.restoreStock(o.getActivityId());
-        if (flashService != null) {
-            flashService.rollbackQualification(o.getActivityId(), o.getUserId());
-        }
+        rollbackQualificationAfterCommit(o.getActivityId(), o.getUserId());
         messageService.send(o.getUserId(), "ORDER", "公益订单超时已取消",
                 "订单 " + o.getOrderNo() + " 超过 15 分钟未支付，系统已自动取消并退回名额。", o.getOrderNo());
         return true;
+    }
+
+    private void rollbackQualificationAfterCommit(Long activityId, Long userId) {
+        if (flashService == null) {
+            return;
+        }
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    flashService.rollbackQualification(activityId, userId);
+                }
+            });
+        } else {
+            flashService.rollbackQualification(activityId, userId);
+        }
     }
 
     public void confirmReceipt(Long uid, Long orderNo) {
@@ -481,10 +514,10 @@ public class MallService {
     /** 发货：仅待发货(1)可流转到已发货(2)，条件更新防并发重复发货。 */
     @Transactional(rollbackFor = Exception.class)
     public void ship(Long id, String company, String logisticsNo) {
-        if (!StringUtils.hasText(logisticsNo)) {
-            throw new BizException("请填写物流单号");
+        if (!StringUtils.hasText(company) || !StringUtils.hasText(logisticsNo)) {
+            throw new BizException(ErrorCode.BAD_REQUEST, "请填写物流公司与物流单号");
         }
-        String comp = company == null ? "" : company.trim();
+        String comp = company.trim();
         String no = logisticsNo.trim();
         if (comp.length() > 32 || no.length() > 64) {
             throw new BizException(ErrorCode.BAD_REQUEST, "物流公司或单号长度超出限制");
@@ -519,6 +552,7 @@ public class MallService {
             v.setOrder(o);
             v.setOrderNo(String.valueOf(o.getOrderNo()));
             v.setStatusName(FlashService.statusName(o.getStatus()));
+            v.setStatusText(statusText(o.getStatus()));
             MallProduct p = prods.get(o.getProductId());
             v.setProductName(p == null ? null : p.getName());
             v.setCover(p == null ? null : p.getCover());
@@ -527,5 +561,18 @@ public class MallService {
             out.add(v);
         }
         return out;
+    }
+
+    private static String statusText(Integer s) {
+        if (s == null) return "未知";
+        switch (s) {
+            case MallOrder.CREATING: return "异步生成中";
+            case MallOrder.PENDING_SHIP: return "待发货";
+            case MallOrder.SHIPPED: return "已发货";
+            case MallOrder.DONE: return "已完成";
+            case MallOrder.WAIT_PAY: return "待支付";
+            case MallOrder.CANCELLED: return "已取消";
+            default: return "创建失败";
+        }
     }
 }

@@ -65,7 +65,7 @@
       <div class="fs-body">
         <transition name="fs-fade" mode="out-in">
           <div :key="currentAct.id" class="fs-slide">
-            <img :src="currentAct.cover || '/static/prod/food.jpg'" class="fs-thumb" alt="物资" />
+            <img :src="currentAct.cover || '/static/prod/food.jpg'" class="fs-thumb" alt="物资" loading="lazy" @error="(e) => onImgErr(e, '/static/prod/food.jpg')" />
             <div class="fs-info">
               <div class="fs-name">
                 <strong>{{ currentAct.title }}</strong>
@@ -99,7 +99,7 @@
     <div class="pet-2col">
       <router-link v-for="p in pets.slice(0, 4)" :key="p.id" :to="`/pages/pet/detail?id=${p.id}`" class="pet-card">
         <div class="pet-pic-wrap">
-          <img :src="p.cover || '/static/pet/orange.jpg'" class="pet-pic" :alt="p.name" />
+          <img :src="p.cover || '/static/pet/orange.jpg'" class="pet-pic" :alt="p.name" loading="lazy" @error="(e) => onImgErr(e, '/static/pet/orange.jpg')" />
           <span class="pet-badge" :class="p.status === 0 ? 'green' : 'orange'">
             {{ { 0: '待领养', 1: '审核中', 2: '已领养' }[p.status] }}
           </span>
@@ -129,7 +129,6 @@
         <div style="display:flex;align-items:center;gap:8px">
           <span class="p-av">{{ (post.nickname || '爪').slice(0, 1) }}</span>
           <strong style="font-size:13px">{{ post.nickname || '爪友' }}</strong>
-          <span class="mp-tag orange">志愿者</span>
         </div>
         <span class="muted" style="font-size:11px">{{ post.city || '同城' }}</span>
       </div>
@@ -214,17 +213,24 @@ watch(displayActs, () => {
   restartCarousel()
 }, { immediate: true })
 
-async function loadHome() {
-  const data = await http.get('/api/home', { params: { city: currentCity.value } })
-  pets.value = data.pets || []
-  posts.value = data.posts || []
-  let acts = data.activities || []
-  // 当前城市没有可参与的抢购活动时，回退展示其它城市的活动（卡片上会标注所属城市）
-  if (!acts.some(isAvailable)) {
-    const all = await http.get('/api/home')
-    acts = all.activities || []
+function onImgErr(e, fb) {
+  if (e.target && !e.target.dataset.fb) {
+    e.target.dataset.fb = '1'
+    e.target.src = fb
   }
-  activities.value = acts
+}
+
+async function loadHome() {
+  try {
+    const data = await http.get('/api/home', { params: { city: currentCity.value } })
+    pets.value = data.pets || []
+    posts.value = data.posts || []
+    let acts = data.activities || []
+    if (!acts.some(isAvailable)) {
+      acts = (await http.get('/api/mall/activities')) || []
+    }
+    activities.value = acts
+  } catch { /* ignore transient refresh errors */ }
 }
 
 watch(currentCity, () => {
@@ -237,7 +243,9 @@ let refreshTimer = null
 function onVisible() { if (document.visibilityState === 'visible') loadHome() }
 onMounted(() => {
   loadHome()
-  refreshTimer = setInterval(loadHome, 20000)
+  refreshTimer = setInterval(() => {
+    if (!document.hidden) loadHome()
+  }, 20000)
   document.addEventListener('visibilitychange', onVisible)
 })
 onUnmounted(() => {

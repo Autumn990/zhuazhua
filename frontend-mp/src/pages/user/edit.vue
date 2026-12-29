@@ -29,7 +29,9 @@
       </div>
     </div>
 
-    <button class="mp-btn mp-btn-primary" style="margin-top:16px" @click="save">保存修改</button>
+    <button class="mp-btn mp-btn-primary" style="margin-top:16px" :disabled="saving" @click="save">
+      {{ saving ? '保存中...' : '保存修改' }}
+    </button>
 
     <div class="mp-card form-card" style="margin-top:16px">
       <div class="f-row" style="font-weight:700"><span>修改登录密码</span></div>
@@ -37,19 +39,24 @@
       <div class="f-row"><span>新密码</span><input v-model="pwdForm.newPassword" type="password" class="f-in" placeholder="6~32 位" /></div>
       <div class="f-row" style="border-bottom:none"><span>确认密码</span><input v-model="pwdForm.confirmPassword" type="password" class="f-in" placeholder="再次输入新密码" /></div>
     </div>
-    <button class="mp-btn mp-btn-outline" style="margin-top:12px" @click="changePwd">修改密码并重新登录</button>
+    <button class="mp-btn mp-btn-outline" style="margin-top:12px" :disabled="pwdSaving" @click="changePwd">
+      {{ pwdSaving ? '提交中...' : '修改密码并重新登录' }}
+    </button>
   </div>
 </template>
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import http, { getUser, toast } from '@/utils/request'
+import http, { clearAuth, getUser, toast } from '@/utils/request'
 import { ALL_CITIES, CITY_GROUPS, normalizeCity } from '@/utils/cities'
 import { syncCityFromUser } from '@/utils/city'
+import { resetUnread } from '@/utils/unread'
 
 const router = useRouter()
 const phone = ref('')
+const saving = ref(false)
+const pwdSaving = ref(false)
 const form = reactive({ nickname: '', avatar: '', city: '', bio: '' })
 const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' })
 
@@ -69,20 +76,27 @@ async function onPickAvatar(e) {
   toast('头像已上传，请点击保存修改')
 }
 async function save() {
+  if (saving.value) return
   if (!form.nickname.trim()) return toast('昵称不能为空')
-  await http.put('/api/user/me', form)
-  const u = getUser()
-  if (u) {
-    u.nickname = form.nickname.trim()
-    u.avatar = form.avatar
-    u.city = form.city
-    localStorage.setItem('zz_mp_user', JSON.stringify(u))
+  saving.value = true
+  try {
+    await http.put('/api/user/me', form)
+    const u = getUser()
+    if (u) {
+      u.nickname = form.nickname.trim()
+      u.avatar = form.avatar
+      u.city = form.city
+      localStorage.setItem('zz_mp_user', JSON.stringify(u))
+    }
+    syncCityFromUser({ city: form.city })
+    toast('资料已保存')
+    router.back()
+  } finally {
+    saving.value = false
   }
-  syncCityFromUser({ city: form.city })
-  toast('资料已保存')
-  router.back()
 }
 async function changePwd() {
+  if (pwdSaving.value) return
   if (!pwdForm.oldPassword || !pwdForm.newPassword || !pwdForm.confirmPassword) {
     return toast('请完整填写密码信息')
   }
@@ -92,11 +106,16 @@ async function changePwd() {
   if (pwdForm.newPassword !== pwdForm.confirmPassword) {
     return toast('两次输入的新密码不一致')
   }
-  await http.post('/api/user/password', pwdForm)
-  localStorage.removeItem('zz_mp_token')
-  localStorage.removeItem('zz_mp_user')
-  toast('密码已修改，请重新登录')
-  router.replace('/pages/user/login')
+  pwdSaving.value = true
+  try {
+    await http.post('/api/user/password', pwdForm)
+    clearAuth()
+    resetUnread()
+    toast('密码已修改，请重新登录')
+    router.replace('/pages/user/login')
+  } finally {
+    pwdSaving.value = false
+  }
 }
 </script>
 

@@ -3,16 +3,18 @@
     <div class="uh-hero">
       <div class="row-between">
         <div style="display:flex;align-items:center;gap:12px">
-          <div class="av">{{ (home.nickname || '爪').slice(0, 1) }}</div>
+          <div class="av">
+            <img v-if="home.avatar" :src="home.avatar" class="av-img" :alt="home.nickname" @error="(e) => e.target.style.display='none'" />
+            <span v-else>{{ (home.nickname || '爪').slice(0, 1) }}</span>
+          </div>
           <div>
             <div style="display:flex;align-items:center;gap:6px">
               <strong style="font-size:18px">{{ home.nickname }}</strong>
-              <span class="cert-tag">已认证领养人</span>
             </div>
             <div class="muted" style="font-size:12px;margin-top:3px">📍 {{ home.city || '未设置城市' }}</div>
           </div>
         </div>
-        <button v-if="me?.userId !== home.id" class="f-btn" :class="{ on: home.followed }" @click="toggleFollow">
+        <button v-if="!isMe" class="f-btn" :class="{ on: home.followed }" :disabled="following" @click="toggleFollow">
           {{ home.followed ? '已关注' : '+ 关注' }}
         </button>
       </div>
@@ -55,25 +57,32 @@
 
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import http, { getToken, getUser } from '@/utils/request'
+import { useRoute, useRouter } from 'vue-router'
+import http, { getToken, getUser, toast } from '@/utils/request'
 import { excerpt } from '@/utils/text'
 
 const route = useRoute()
+const router = useRouter()
 const me = getUser()
 const home = ref(null)
 const posts = ref([])
 const commonFollows = ref([])
+const following = ref(false)
 const isMe = computed(() => !!me?.userId && Number(me.userId) === Number(home.value?.id))
 
 async function load() {
-  const uid = route.query.id || me?.userId || 3
+  const uid = route.query.id || me?.userId
+  if (!uid) { home.value = null; return }
   commonFollows.value = []
-  home.value = await http.get(`/api/users/${uid}/home`)
-  const res = await http.get(`/api/users/${uid}/posts`)
-  posts.value = res.list || []
-  if (getToken() && !isMe.value) {
-    commonFollows.value = (await http.get(`/api/follow/common/${uid}`).catch(() => [])) || []
+  try {
+    home.value = await http.get(`/api/users/${uid}/home`)
+    const res = await http.get(`/api/users/${uid}/posts`)
+    posts.value = res.list || []
+    if (getToken() && !isMe.value) {
+      commonFollows.value = (await http.get(`/api/follow/common/${uid}`).catch(() => [])) || []
+    }
+  } catch {
+    home.value = null
   }
 }
 
@@ -81,14 +90,29 @@ watch(() => route.query.id, () => { load() })
 onMounted(load)
 
 async function toggleFollow() {
-  if (home.value.followed) { await http.delete(`/api/follow/${home.value.id}`); home.value.followed = false }
-  else { await http.post(`/api/follow/${home.value.id}`); home.value.followed = true }
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  if (following.value) return
+  following.value = true
+  try {
+    if (home.value.followed) {
+      await http.delete(`/api/follow/${home.value.id}`)
+      home.value.followed = false
+      home.value.followerCount = Math.max(0, (home.value.followerCount || 0) - 1)
+    } else {
+      await http.post(`/api/follow/${home.value.id}`)
+      home.value.followed = true
+      home.value.followerCount = (home.value.followerCount || 0) + 1
+    }
+  } finally {
+    following.value = false
+  }
 }
 </script>
 
 <style scoped>
 .uh-hero { background: linear-gradient(180deg, #FDE8D3 0%, #FFF8F0 100%); padding: 14px 14px 12px; }
-.av { width: 62px; height: 62px; border-radius: 50%; background: #fff; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: var(--color-primary-active); box-shadow: var(--shadow-sm); }
+.av { width: 62px; height: 62px; border-radius: 50%; background: #fff; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; color: var(--color-primary-active); box-shadow: var(--shadow-sm); overflow: hidden; flex-shrink: 0; }
+.av-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cert-tag { padding: 1px 7px; border-radius: 999px; background: var(--color-primary); color: #fff; font-size: 10px; font-weight: 600; }
 .f-btn { padding: 6px 14px; border-radius: 999px; border: none; background: var(--color-brand-green); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer; }
 .f-btn.on { background: #E9ECEA; color: var(--color-text-secondary); }

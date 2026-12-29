@@ -184,7 +184,7 @@ public class PetService {
     }
 
     private LambdaQueryWrapper<Pet> baseQuery(PetQuery q) {
-        return new LambdaQueryWrapper<Pet>()
+        LambdaQueryWrapper<Pet> w = new LambdaQueryWrapper<Pet>()
                 .eq(StringUtils.hasText(q.getSpecies()), Pet::getSpecies, q.getSpecies())
                 .eq(q.getGender() != null, Pet::getGender, q.getGender())
                 .eq(StringUtils.hasText(q.getSize()), Pet::getSize, q.getSize())
@@ -192,8 +192,18 @@ public class PetService {
                 .eq(q.getVaccinated() != null, Pet::getVaccinated, q.getVaccinated())
                 .ge(q.getAgeMin() != null, Pet::getAgeMonth, q.getAgeMin())
                 .le(q.getAgeMax() != null, Pet::getAgeMonth, q.getAgeMax())
-                .like(StringUtils.hasText(q.getKeyword()), Pet::getName, q.getKeyword())
                 .orderByDesc(Pet::getCreateTime).orderByDesc(Pet::getId);
+        if (StringUtils.hasText(q.getKeyword())) {
+            String kw = q.getKeyword().trim()
+                    .replace("\\", "\\\\")
+                    .replace("%", "\\%")
+                    .replace("_", "\\_");
+            w.and(x -> x.like(Pet::getName, kw)
+                    .or().like(Pet::getBreed, kw)
+                    .or().like(Pet::getSpecies, kw)
+                    .or().like(Pet::getPersonality, kw));
+        }
+        return w;
     }
 
     /** 后台新增宠物档案，归属当前救助站，初始状态强制为待领养(0)。 */

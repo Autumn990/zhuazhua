@@ -1897,3 +1897,9 @@ INSERT INTO daily_stat (shelter_id,stat_date,new_pets,new_applications,adopted,n
 (7, DATE_SUB(CURDATE(), INTERVAL 1 DAY), 1, 4, 2, 5, 387),
 (7, DATE_SUB(CURDATE(), INTERVAL 0 DAY), 0, 2, 2, 3, 470)
 ON DUPLICATE KEY UPDATE new_pets=VALUES(new_pets), new_applications=VALUES(new_applications), adopted=VALUES(adopted), new_orders=VALUES(new_orders), page_views=VALUES(page_views);
+
+-- ---------- 用户收货地址簿（演示默认地址） ----------
+INSERT INTO user_address (user_id, receiver, receiver_phone, address, tag, is_default) VALUES
+(3, '爪爪小暖', '13800000003', '上海市浦东新区张江路 668 号阳光花园 3 栋 802 室', '家', 1),
+(3, '爪爪小暖', '13800000003', '上海市徐汇区漕河泾开发区桂平路 418 号 B 座 12 层', '公司', 0),
+(4, '阿杰', '13800000004', '上海市静安区南京西路 1266 号恒隆广场附近小区 5 号楼 301', '家', 1);

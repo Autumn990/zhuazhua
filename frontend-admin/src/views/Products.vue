@@ -104,7 +104,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogOpen = false">取消</el-button>
-        <el-button class="btn-orange" @click="save">保存</el-button>
+        <el-button class="btn-orange" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -122,6 +122,7 @@ const summary = reactive({ total: 0, onShelf: 0, offShelf: 0 })
 const categoryOptions = ref(['宠物粮', '驱虫药', '保暖窝', '猫砂', '零食', '玩具', '清洁护理', '其他'])
 const query = reactive({ keyword: '', category: '', page: 1, size: 10 })
 const dialogOpen = ref(false)
+const saving = ref(false)
 const form = reactive({ id: null, name: '', category: '宠物粮', price: 0, stock: 100, cover: '', detail: '', status: 1 })
 
 async function loadSummary() {
@@ -157,6 +158,7 @@ function openEdit(row) {
   dialogOpen.value = true
 }
 async function save() {
+  if (saving.value) return
   const name = (form.name || '').trim()
   const category = (form.category || '').trim()
   if (!name) return ElMessage.warning('请填写商品名称')
@@ -166,9 +168,14 @@ async function save() {
   // 输入的新分类同步进下拉选项，便于后续筛选复用
   if (!categoryOptions.value.includes(category)) categoryOptions.value.push(category)
   const payload = { ...form, name, category }
-  if (form.id) await http.put(`/admin/products/${form.id}`, payload)
-  else await http.post('/admin/products', payload)
-  ElMessage.success('已保存'); dialogOpen.value = false; load()
+  saving.value = true
+  try {
+    if (form.id) await http.put(`/admin/products/${form.id}`, payload)
+    else await http.post('/admin/products', payload)
+    ElMessage.success('已保存'); dialogOpen.value = false; load()
+  } finally {
+    saving.value = false
+  }
 }
 async function toggle(row) {
   await http.put(`/admin/products/${row.id}`, { ...row, status: row.status === 1 ? 0 : 1 })

@@ -108,13 +108,21 @@ public class CommunityService {
         List<String> images = new ArrayList<>();
         if (f.getImages() != null) {
             for (String img : f.getImages()) {
-                if (StringUtils.hasText(img) && !images.contains(img.trim())) {
-                    images.add(img.trim());
+                if (!StringUtils.hasText(img)) continue;
+                String trimmed = img.trim();
+                if (trimmed.length() > 200 || (!trimmed.startsWith("/files/") && !trimmed.startsWith("/static/"))) {
+                    throw new BizException(ErrorCode.BAD_REQUEST, "图片地址非法，请通过上传接口上传");
+                }
+                if (!images.contains(trimmed)) {
+                    images.add(trimmed);
                 }
             }
         }
         if (StringUtils.hasText(f.getCover())) {
             String cover = f.getCover().trim();
+            if (cover.length() > 200 || (!cover.startsWith("/files/") && !cover.startsWith("/static/"))) {
+                throw new BizException(ErrorCode.BAD_REQUEST, "封面地址非法");
+            }
             if (images.remove(cover)) {
                 images.add(0, cover);
             }
@@ -145,7 +153,7 @@ public class CommunityService {
         }
     }
 
-    /** 仅评论作者本人可删除自己的评论（软删除，并同步软删直接子回复且按实际行数扣减评论数）。 */
+    /** 仅评论作者本人可删除自己的评论（软删除，并 BFS 级联软删全部后代子回复且按实际行数扣减评论数）。 */
     @Transactional(rollbackFor = Exception.class)
     public void deleteComment(Long uid, Long postId, Long commentId) {
         int n = commentMapper.update(null, new LambdaUpdateWrapper<PostComment>()
@@ -155,11 +163,34 @@ public class CommunityService {
         if (n == 0) {
             throw new BizException(ErrorCode.NOT_FOUND, "评论不存在或无权删除");
         }
-        int childRemoved = commentMapper.update(null, new LambdaUpdateWrapper<PostComment>()
-                .eq(PostComment::getPostId, postId)
-                .eq(PostComment::getParentId, commentId)
-                .eq(PostComment::getStatus, 1)
-                .set(PostComment::getStatus, 0));
+        Set<Long> descendantIds = new LinkedHashSet<>();
+        Queue<Long> queue = new ArrayDeque<>();
+        queue.add(commentId);
+        while (!queue.isEmpty()) {
+            List<Long> parents = new ArrayList<>(queue);
+            queue.clear();
+            List<PostComment> children = commentMapper.selectList(new LambdaQueryWrapper<PostComment>()
+                    .select(PostComment::getId)
+                    .eq(PostComment::getPostId, postId)
+                    .eq(PostComment::getStatus, 1)
+                    .in(PostComment::getParentId, parents));
+            if (children == null || children.isEmpty()) {
+                break;
+            }
+            for (PostComment ch : children) {
+                if (ch.getId() != null && descendantIds.add(ch.getId())) {
+                    queue.add(ch.getId());
+                }
+            }
+        }
+        int childRemoved = 0;
+        if (!descendantIds.isEmpty()) {
+            childRemoved = commentMapper.update(null, new LambdaUpdateWrapper<PostComment>()
+                    .eq(PostComment::getPostId, postId)
+                    .eq(PostComment::getStatus, 1)
+                    .in(PostComment::getId, descendantIds)
+                    .set(PostComment::getStatus, 0));
+        }
         changeCount(postId, "comment_count", -(n + childRemoved));
     }
 
@@ -357,7 +388,8 @@ public class CommunityService {
 
     // ---------------- 举报 ----------------
 
-    /** 举报动态：仅正常状态动态可举报；优先路由至动态同城救助站，无匹配时兜底默认站。 */
+    /** 举报动态：仅正常状态动态可举报；事务内加行锁防并发重复举报，优先路由至同城救助站。 */
+    @Transactional(rollbackFor = Exception.class)
     public void report(Long uid, Long postId, String reason) {
         if (!StringUtils.hasText(reason)) {
             throw new BizException("请填写举报原因");
@@ -366,7 +398,8 @@ public class CommunityService {
         if (trimmed.length() > 200) {
             throw new BizException("举报原因最多 200 字");
         }
-        Post post = postMapper.selectById(postId);
+        Post post = postMapper.selectOne(new LambdaQueryWrapper<Post>()
+                .eq(Post::getId, postId).last("FOR UPDATE"));
         if (post == null || post.getStatus() == null || post.getStatus() != 1) {
             throw new BizException(ErrorCode.NOT_FOUND, "动态不存在或已下架");
         }

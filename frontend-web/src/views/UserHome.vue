@@ -4,7 +4,10 @@
 
     <div v-if="home" class="card uh-hero">
       <div class="uh-top">
-        <div class="uh-av">{{ (home.nickname || '爪').slice(0, 1) }}</div>
+        <div class="uh-av">
+          <img v-if="home.avatar" :src="home.avatar" class="uh-av-img" :alt="home.nickname" @error="(e) => e.target.style.display='none'" />
+          <span v-else>{{ (home.nickname || '爪').slice(0, 1) }}</span>
+        </div>
         <div style="flex:1;min-width:0">
           <div class="uh-name">
             {{ home.nickname }}
@@ -12,7 +15,7 @@
           <div class="muted" style="font-size:13px;margin-top:4px">📍 {{ home.city || '未设置城市' }}</div>
         </div>
         <template v-if="!isMe">
-          <button class="btn btn-sm" :class="home.followed ? 'btn-outline' : 'btn-green'" @click="toggleFollow">
+          <button class="btn btn-sm" :class="home.followed ? 'btn-outline' : 'btn-green'" :disabled="followLoading" @click="toggleFollow">
             {{ home.followed ? '已关注' : '+ 关注' }}
           </button>
         </template>
@@ -85,6 +88,7 @@ const postTotal = ref(0)
 const postPages = computed(() => Math.max(1, Math.ceil(postTotal.value / postSize)))
 const commonFollows = ref([])
 const failed = ref(false)
+const followLoading = ref(false)
 
 const isMe = computed(() => !!userStore.user?.userId && Number(userStore.user.userId) === Number(home.value?.id))
 
@@ -114,16 +118,22 @@ async function load() {
 
 async function toggleFollow() {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
-  if (home.value.followed) {
-    await http.delete(`/api/follow/${home.value.id}`)
-    home.value.followed = false
-    home.value.followerCount = Math.max(0, (home.value.followerCount || 0) - 1)
-    toast('已取消关注')
-  } else {
-    await http.post(`/api/follow/${home.value.id}`)
-    home.value.followed = true
-    home.value.followerCount = (home.value.followerCount || 0) + 1
-    toast('关注成功')
+  if (followLoading.value) return
+  followLoading.value = true
+  try {
+    if (home.value.followed) {
+      await http.delete(`/api/follow/${home.value.id}`)
+      home.value.followed = false
+      home.value.followerCount = Math.max(0, (home.value.followerCount || 0) - 1)
+      toast('已取消关注')
+    } else {
+      await http.post(`/api/follow/${home.value.id}`)
+      home.value.followed = true
+      home.value.followerCount = (home.value.followerCount || 0) + 1
+      toast('关注成功')
+    }
+  } finally {
+    followLoading.value = false
   }
 }
 
@@ -140,8 +150,9 @@ onMounted(load)
 .uh-av {
   width: 64px; height: 64px; border-radius: 50%; background: #fff; border: 3px solid #fff;
   box-shadow: var(--shadow-sm); display: flex; align-items: center; justify-content: center;
-  font-size: 26px; font-weight: 700; color: var(--color-primary-active); flex-shrink: 0;
+  font-size: 26px; font-weight: 700; color: var(--color-primary-active); flex-shrink: 0; overflow: hidden;
 }
+.uh-av-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .uh-name { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 800; }
 .uh-stats { display: flex; gap: 26px; padding-top: 12px; border-top: 1px solid rgba(57,59,56,0.08); }
 .uh-stat { display: inline-flex; align-items: baseline; gap: 4px; color: var(--color-text-secondary); font-size: 13px; cursor: pointer; }

@@ -16,6 +16,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
+import javax.validation.ConstraintViolation;
 import javax.validation.ConstraintViolationException;
 
 @Slf4j
@@ -39,7 +40,10 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConstraintViolationException.class)
     @ResponseStatus(HttpStatus.BAD_REQUEST)
     public Result<Void> handleConstraint(ConstraintViolationException e) {
-        return Result.fail(ErrorCode.BAD_REQUEST.getCode(), e.getMessage());
+        String msg = e.getConstraintViolations().stream()
+                .map(ConstraintViolation::getMessage)
+                .findFirst().orElse(ErrorCode.BAD_REQUEST.getMessage());
+        return Result.fail(ErrorCode.BAD_REQUEST.getCode(), msg);
     }
 
     @ExceptionHandler({MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
@@ -61,7 +65,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
     public Result<Void> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
-        return Result.fail(ErrorCode.BAD_REQUEST.getCode(), "不支持的请求方法：" + e.getMethod());
+        return Result.fail(HttpStatus.METHOD_NOT_ALLOWED.value(), "不支持的请求方法：" + e.getMethod());
     }
 
     @ExceptionHandler(MissingServletRequestPartException.class)
@@ -86,7 +90,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
     @ResponseStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
     public Result<Void> handleMediaType(HttpMediaTypeNotSupportedException e) {
-        return Result.fail(ErrorCode.BAD_REQUEST.getCode(), "不支持的 Content-Type");
+        return Result.fail(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value(), "不支持的 Content-Type");
     }
 
     @ExceptionHandler(Exception.class)

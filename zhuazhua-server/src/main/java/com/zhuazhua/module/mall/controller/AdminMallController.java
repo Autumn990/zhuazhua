@@ -7,6 +7,8 @@ import com.zhuazhua.module.mall.dto.ActivityVO;
 import com.zhuazhua.module.mall.dto.OrderVO;
 import com.zhuazhua.module.mall.entity.MallProduct;
 import com.zhuazhua.module.mall.service.MallService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import com.zhuazhua.security.UserHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 @Tag(name = "后台-商品/活动/订单")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin")
 public class AdminMallController {

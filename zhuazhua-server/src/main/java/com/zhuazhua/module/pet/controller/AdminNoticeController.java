@@ -6,6 +6,8 @@ import com.zhuazhua.common.Result;
 import com.zhuazhua.module.pet.entity.AdoptionNotice;
 import com.zhuazhua.module.pet.mapper.AdoptionNoticeMapper;
 import com.zhuazhua.module.pet.service.NoticeService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import com.zhuazhua.security.UserHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 @Tag(name = "后台-领养须知")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/notice")
 public class AdminNoticeController {

@@ -27,11 +27,40 @@
           <div class="search-box">
             <input v-model="kw" placeholder="搜索宠物、救助站、物资..." @keyup.enter="onSearch" />
           </div>
+          <router-link
+            v-if="userStore.isLoggedIn"
+            to="/profile?tab=messages"
+            class="bell-link"
+            :title="userStore.unreadCount > 0 ? `有 ${userStore.unreadCount} 条未读消息` : '消息中心'"
+            aria-label="消息中心"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            <span v-if="userStore.unreadCount > 0" class="hdr-badge">{{ userStore.unreadCount > 99 ? '99+' : userStore.unreadCount }}</span>
+          </router-link>
           <router-link v-if="userStore.isLoggedIn" to="/profile" class="user-chip">
-            <span class="u-dot">{{ (userStore.user?.nickname || '爪').slice(0, 1) }}</span>
-            <span>{{ userStore.user?.nickname || '个人中心' }}</span>
+            <span class="u-dot">
+              <img v-if="userStore.user?.avatar" :src="userStore.user.avatar" alt="" class="u-av-img" @error="(e) => (e.target.style.display = 'none')" />
+              <template v-else>{{ (userStore.user?.nickname || '爪').slice(0, 1) }}</template>
+              <span v-if="userStore.unreadCount > 0" class="chip-dot"></span>
+            </span>
+            <span class="u-name-txt">{{ userStore.user?.nickname || '个人中心' }}</span>
           </router-link>
           <router-link v-else to="/login" class="btn btn-primary btn-sm">登录 / 注册</router-link>
+          <button class="mobile-nav-btn" aria-label="展开菜单" @click="mobileNavOpen = !mobileNavOpen">
+            {{ mobileNavOpen ? '✕' : '☰' }}
+          </button>
+        </div>
+      </div>
+      <div v-if="mobileNavOpen" class="mobile-drawer">
+        <div class="container md-inner">
+          <input v-model="kw" class="input" placeholder="搜索宠物、救助站、物资..." @keyup.enter="onSearch(); mobileNavOpen = false" />
+          <div class="md-links">
+            <router-link to="/" @click="mobileNavOpen = false">首页</router-link>
+            <router-link to="/pets" @click="mobileNavOpen = false">宠物领养</router-link>
+            <router-link to="/mall" @click="mobileNavOpen = false">公益商城</router-link>
+            <router-link to="/supplies" @click="mobileNavOpen = false">宠物用品</router-link>
+            <router-link to="/community" @click="mobileNavOpen = false">同城社区</router-link>
+          </div>
         </div>
       </div>
     </header>
@@ -53,20 +82,67 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import BrandLogo from '@/components/BrandLogo.vue'
 import CityPicker from '@/components/CityPicker.vue'
 import http, { registerToast, toast } from '@/api/http'
 import { currentCity, setCurrentCity } from '@/utils/city'
 
+const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
 const kw = ref('')
 const toastMsg = ref('')
 const showCity = ref(false)
+const mobileNavOpen = ref(false)
 let timer = null
+let unreadTimer = null
+
+function onAuthExpired() {
+  userStore.token = ''
+  userStore.user = null
+  userStore.unreadCount = 0
+  userStore.unreadByType = { ADOPTION: 0, ORDER: 0, INTERACT: 0, SYSTEM: 0 }
+}
+
+function refreshUnread() {
+  if (userStore.isLoggedIn) {
+    userStore.fetchUnread()
+  }
+}
+function onVisibility() {
+  if (!document.hidden) refreshUnread()
+}
+
+watch(() => userStore.isLoggedIn, (loggedIn) => {
+  if (loggedIn) userStore.fetchUnread()
+})
+watch(() => route.fullPath, () => {
+  mobileNavOpen.value = false
+  refreshUnread()
+})
+
+onMounted(() => {
+  refreshUnread()
+  window.addEventListener('web-auth-expired', onAuthExpired)
+  window.addEventListener('focus', refreshUnread)
+  document.addEventListener('visibilitychange', onVisibility)
+  unreadTimer = setInterval(() => {
+    if (!document.hidden) refreshUnread()
+  }, 20000)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('web-auth-expired', onAuthExpired)
+  window.removeEventListener('focus', refreshUnread)
+  document.removeEventListener('visibilitychange', onVisibility)
+  if (unreadTimer) {
+    clearInterval(unreadTimer)
+    unreadTimer = null
+  }
+})
 
 registerToast((msg) => {
   toastMsg.value = msg
@@ -128,13 +204,46 @@ async function pickCity(city) {
   font-size: 13px;
 }
 .search-box input:focus { border-color: var(--color-primary); background: #fff; }
+.bell-link {
+  position: relative; width: 34px; height: 34px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--color-text-secondary); background: var(--color-bg-subtle);
+  border: 1px solid var(--color-border-default); flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+.bell-link:hover { color: var(--color-primary); border-color: var(--color-primary); background: var(--color-primary-soft); }
+.hdr-badge {
+  position: absolute; top: -5px; right: -6px; min-width: 17px; height: 17px; padding: 0 4px;
+  border-radius: 999px; background: var(--color-danger); color: #fff; font-size: 10px;
+  line-height: 15px; font-weight: 700; text-align: center; border: 1.5px solid #fff;
+}
 .user-chip {
   display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px 5px 6px;
   border-radius: var(--radius-pill); background: var(--color-primary-soft); font-size: 13px; font-weight: 600;
 }
 .u-dot {
+  position: relative; overflow: visible;
   width: 24px; height: 24px; border-radius: 50%; background: var(--color-primary); color: #fff;
   display: inline-flex; align-items: center; justify-content: center; font-size: 12px;
+}
+.u-av-img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
+.mobile-nav-btn {
+  display: none; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--color-border-default);
+  background: #fff; cursor: pointer; font-size: 16px; color: var(--color-text-primary); align-items: center; justify-content: center;
+}
+.mobile-drawer {
+  background: #fff; border-bottom: 1px solid var(--color-border-default); box-shadow: var(--shadow-md);
+}
+.md-inner { padding: 12px 20px 16px; display: flex; flex-direction: column; gap: 10px; }
+.md-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.md-links a {
+  padding: 8px 10px; text-align: center; border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle); font-size: 13px; color: var(--color-text-primary);
+}
+.md-links a.router-link-exact-active { background: var(--color-primary-soft); color: var(--color-primary-active); font-weight: 700; }
+.chip-dot {
+  position: absolute; top: -1px; right: -1px; width: 8px; height: 8px;
+  border-radius: 50%; background: var(--color-danger); border: 1.5px solid #fff;
 }
 .main-body { flex: 1; padding: 20px 0 48px; }
 .web-footer {
@@ -142,6 +251,6 @@ async function pickCity(city) {
   padding: 20px 0; text-align: center; font-size: 13px; color: var(--color-text-secondary);
 }
 @media (max-width: 1080px) { .brand-slogan { display: none; } .main-nav { gap: 14px; } }
-@media (max-width: 900px) { .search-box { display: none; } }
-@media (max-width: 760px) { .main-nav { display: none; } }
+@media (max-width: 900px) { .search-box { display: none; } .mobile-nav-btn { display: inline-flex; } }
+@media (max-width: 760px) { .main-nav { display: none; } .u-name-txt { display: none; } }
 </style>

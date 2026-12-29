@@ -51,62 +51,112 @@
         </div>
       </div>
 
-      <div class="mp-card">
-        <strong style="font-size:14px;display:block;margin-bottom:8px">收货信息</strong>
-        <input v-model="form.receiver" class="mp-input" placeholder="收货人" maxlength="32" style="margin-bottom:8px" />
-        <input v-model="form.receiverPhone" class="mp-input" placeholder="手机号" maxlength="11" style="margin-bottom:8px" />
-        <input v-model="form.address" class="mp-input" placeholder="收货地址（省市区 + 详细地址）" maxlength="128" />
+      <div class="mp-card addr-card" @click="openSelectAddress">
+        <template v-if="selectedAddr">
+          <div class="addr-top">
+            <span>📍</span>
+            <strong>{{ selectedAddr.receiver }}</strong>
+            <span class="muted num">{{ selectedAddr.receiverPhone }}</span>
+            <span v-if="selectedAddr.isDefault === 1" class="mp-tag green">默认</span>
+            <span v-if="selectedAddr.tag" class="mp-tag orange">{{ selectedAddr.tag }}</span>
+            <span class="addr-switch">切换 ›</span>
+          </div>
+          <div class="addr-detail">{{ selectedAddr.address }}</div>
+        </template>
+        <template v-else>
+          <div class="addr-empty">
+            <span>📍 {{ hasLogin ? '暂未选择配送地址，点击添加' : '登录后自动加载默认地址' }}</span>
+            <span class="addr-switch">{{ hasLogin ? '去选择 ›' : '去登录 ›' }}</span>
+          </div>
+        </template>
       </div>
     </div>
 
     <div class="bottom-bar">
       <router-link to="/pages/supply/orders" class="b-ic"><span>📋</span><small>用品订单</small></router-link>
-      <button class="mp-btn mp-btn-primary" style="flex:1" :disabled="loading || p.stock <= 0" @click="onBuy">
+      <button class="mp-btn mp-btn-primary" style="flex:1" :disabled="loading || p.stock <= 0" @click="onBuyClick">
         {{ p.stock <= 0 ? '已售罄' : loading ? '提交中...' : `立即购买 ¥${total.toFixed(2)}` }}
       </button>
     </div>
+
+    <AddressSheet
+      v-model="sheetOpen"
+      :addresses="addresses"
+      :selected-id="selectedAddrId"
+      :mode="sheetMode"
+      confirm-text="确认地址并提交订单"
+      :submitting="loading"
+      :summary="{ title: p.name, subtitle: `数量：${qty} 件`, priceText: `¥${total.toFixed(2)}` }"
+      @select="(a) => (selectedAddrId = a.id)"
+      @confirm="doBuy"
+      @refresh="loadAddresses"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import http, { getToken, getUser, toast } from '@/utils/request'
+import http, { getToken, toast } from '@/utils/request'
+import AddressSheet from '@/components/AddressSheet.vue'
 
 const route = useRoute()
 const router = useRouter()
 const p = ref(null)
 const loading = ref(false)
 const qty = ref(1)
-const user = getUser() || {}
-const isPlainPhone = (v) => /^1[3-9]\d{9}$/.test(String(v || '').trim())
-const form = reactive({
-  receiver: user.nickname || '',
-  receiverPhone: isPlainPhone(user.phone) ? user.phone : '',
-  address: user.city ? `${user.city}` : '',
-})
+const addresses = ref([])
+const selectedAddrId = ref(null)
+const sheetOpen = ref(false)
+const sheetMode = ref('confirm')
+const hasLogin = computed(() => Boolean(getToken()))
+const selectedAddr = computed(() => addresses.value.find((a) => a.id === selectedAddrId.value) || null)
 
 const maxQty = computed(() => Math.min(99, Math.max(1, p.value?.stock ?? 1)))
 const total = computed(() => Number(p.value?.price || 0) * qty.value)
 
+async function loadAddresses() {
+  if (!getToken()) { addresses.value = []; selectedAddrId.value = null; return }
+  try {
+    addresses.value = (await http.get('/api/addresses')) || []
+    if (!selectedAddrId.value || !addresses.value.some((a) => a.id === selectedAddrId.value)) {
+      const def = addresses.value.find((a) => a.isDefault === 1) || addresses.value[0]
+      selectedAddrId.value = def ? def.id : null
+    }
+  } catch { /* ignore */ }
+}
+
 onMounted(async () => {
   p.value = await http.get(`/api/mall/supplies/${route.query.id}`)
+  await loadAddresses()
 })
 
-async function onBuy() {
+function openSelectAddress() {
+  if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
+  sheetMode.value = 'select'
+  sheetOpen.value = true
+}
+
+async function onBuyClick() {
   if (!getToken()) { toast('请先登录'); return router.push('/pages/user/login') }
   if (p.value.stock <= 0) { toast('商品已售罄'); return }
-  if (!form.receiver.trim()) { toast('请填写收货人'); return }
-  if (!/^1[3-9]\d{9}$/.test(form.receiverPhone.trim())) { toast('请填写正确的手机号'); return }
-  if (!form.address.trim()) { toast('请填写收货地址'); return }
+  if (!addresses.value.length) await loadAddresses()
+  sheetMode.value = 'confirm'
+  sheetOpen.value = true
+}
+
+async function doBuy(addr) {
+  if (!addr) return toast('请选择配送地址')
+  selectedAddrId.value = addr.id
   loading.value = true
   try {
     const order = await http.post(`/api/mall/supplies/${p.value.id}/orders`, {
       quantity: qty.value,
-      receiver: form.receiver.trim(),
-      receiverPhone: form.receiverPhone.trim(),
-      address: form.address.trim(),
+      receiver: addr.receiver,
+      receiverPhone: addr.receiverPhone,
+      address: addr.address,
     })
+    sheetOpen.value = false
     toast(order?.status === 0 ? '下单成功，请尽快完成支付' : '下单成功，等待救助站发货')
     router.replace('/pages/supply/orders')
   } finally {
@@ -125,6 +175,11 @@ async function onBuy() {
 .ps-price { font-size: 26px; font-weight: 800; }
 .ps-tag { font-size: 10px; padding: 1px 7px; border-radius: 999px; background: rgba(255,255,255,0.28); }
 .trust-row { display: flex; justify-content: space-between; font-size: 11px; color: var(--color-brand-green); }
+.addr-card { cursor: pointer; }
+.addr-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; margin-bottom: 4px; }
+.addr-detail { font-size: 12px; color: var(--color-text-secondary); line-height: 1.5; padding-left: 20px; }
+.addr-empty { display: flex; align-items: center; justify-content: space-between; font-size: 13px; color: var(--color-text-secondary); }
+.addr-switch { margin-left: auto; font-size: 12px; color: var(--color-primary); font-weight: 600; }
 .detail-text { font-size: 13px; line-height: 1.7; color: var(--color-text-secondary); white-space: pre-wrap; word-break: break-word; }
 .stepper { display: inline-flex; align-items: center; gap: 12px; }
 .stepper button {

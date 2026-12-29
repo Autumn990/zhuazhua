@@ -4,6 +4,8 @@ import com.zhuazhua.common.PageResult;
 import com.zhuazhua.common.Result;
 import com.zhuazhua.module.mall.dto.SupplyOrderVO;
 import com.zhuazhua.module.mall.service.SupplyService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.*;
@@ -12,6 +14,7 @@ import javax.annotation.Resource;
 import java.util.Map;
 
 @Tag(name = "后台-宠物用品订单")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/supply-orders")
 public class AdminSupplyController {

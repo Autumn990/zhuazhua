@@ -86,7 +86,7 @@
       </el-form>
       <template #footer>
         <el-button @click="shipOpen = false">取消</el-button>
-        <el-button class="btn-orange" @click="onShip">确认发货</el-button>
+        <el-button class="btn-orange" :loading="shipping" @click="onShip">确认发货</el-button>
       </template>
     </el-dialog>
   </div>
@@ -102,6 +102,7 @@ const list = ref([])
 const total = ref(0)
 const query = reactive({ status: 'all', keyword: '', page: 1, size: 10 })
 const shipOpen = ref(false)
+const shipping = ref(false)
 const currentId = ref(null)
 const shipForm = reactive({ company: '顺丰速运', logisticsNo: '' })
 const revealedPhones = reactive({})
@@ -138,14 +139,21 @@ function openShip(row) {
 }
 
 async function onShip() {
+  if (shipping.value) return
   if (!shipForm.logisticsNo.trim()) return ElMessage.warning('请填写物流单号')
-  await http.post(`/admin/supply-orders/${currentId.value}/ship`, {
-    company: shipForm.company,
-    logisticsNo: shipForm.logisticsNo.trim(),
-  })
-  ElMessage.success('发货成功，已向用户发送消息通知')
-  shipOpen.value = false
-  load()
+  shipping.value = true
+  try {
+    await http.post(`/admin/supply-orders/${currentId.value}/ship`, {
+      company: shipForm.company,
+      logisticsNo: shipForm.logisticsNo.trim(),
+    })
+    ElMessage.success('发货成功，已向用户发送消息通知')
+    shipOpen.value = false
+    window.dispatchEvent(new Event('admin-pending-changed'))
+    load()
+  } finally {
+    shipping.value = false
+  }
 }
 
 onMounted(() => load(1))

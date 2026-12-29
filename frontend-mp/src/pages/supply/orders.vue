@@ -36,9 +36,11 @@
         <div class="row-between" style="margin-top:10px;gap:6px">
           <span class="muted" style="font-size:11px">{{ fmt(o.createTime) }}</span>
           <div style="display:flex;gap:6px">
-            <button v-if="o.status === 0" class="mp-btn mp-btn-primary mp-btn-sm" @click="pay(o.orderNo)">支付</button>
-            <button v-if="o.status === 0 || o.status === 1" class="mp-btn mp-btn-outline mp-btn-sm" @click="cancel(o.orderNo)">取消</button>
-            <button v-if="o.status === 2" class="mp-btn mp-btn-green mp-btn-sm" @click="confirm(o.orderNo)">确认收货</button>
+            <button v-if="o.status === 0" class="mp-btn mp-btn-primary mp-btn-sm" :disabled="actingNo === o.orderNo" @click="pay(o.orderNo)">
+              {{ actingNo === o.orderNo ? '处理中' : '支付' }}
+            </button>
+            <button v-if="o.status === 0 || o.status === 1" class="mp-btn mp-btn-outline mp-btn-sm" :disabled="actingNo === o.orderNo" @click="cancel(o.orderNo)">取消</button>
+            <button v-if="o.status === 2" class="mp-btn mp-btn-green mp-btn-sm" :disabled="actingNo === o.orderNo" @click="confirm(o.orderNo)">确认收货</button>
           </div>
         </div>
       </div>
@@ -64,6 +66,7 @@ const total = ref(0)
 const page = ref(1)
 const status = ref(undefined)
 const loading = ref(false)
+const actingNo = ref('')
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
 
 async function load(reset = true) {
@@ -82,22 +85,40 @@ async function load(reset = true) {
 }
 
 async function pay(no) {
-  await http.post(`/api/mall/supplies/orders/${no}/pay`)
-  toast('支付成功')
-  load(true)
+  if (actingNo.value) return
+  actingNo.value = no
+  try {
+    await http.post(`/api/mall/supplies/orders/${no}/pay`)
+    toast('支付成功')
+    await load(true)
+  } finally {
+    actingNo.value = ''
+  }
 }
 
 async function cancel(no) {
+  if (actingNo.value) return
   if (!window.confirm('确认取消该订单吗？')) return
-  await http.post(`/api/mall/supplies/orders/${no}/cancel`)
-  toast('已取消')
-  load(true)
+  actingNo.value = no
+  try {
+    await http.post(`/api/mall/supplies/orders/${no}/cancel`)
+    toast('已取消')
+    await load(true)
+  } finally {
+    actingNo.value = ''
+  }
 }
 
 async function confirm(no) {
-  await http.post(`/api/mall/supplies/orders/${no}/confirm`)
-  toast('已确认收货')
-  load(true)
+  if (actingNo.value) return
+  actingNo.value = no
+  try {
+    await http.post(`/api/mall/supplies/orders/${no}/confirm`)
+    toast('已确认收货')
+    await load(true)
+  } finally {
+    actingNo.value = ''
+  }
 }
 
 onMounted(() => load(true))

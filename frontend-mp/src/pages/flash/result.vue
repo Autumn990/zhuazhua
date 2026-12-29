@@ -24,11 +24,19 @@
       <router-link to="/pages/order/list" class="mp-btn mp-btn-primary">查看公益订单</router-link>
     </div>
 
-    <!-- M10-B1: 失败 -->
-    <div v-else-if="state === 'FAILED'" class="mp-card center-card">
+    <!-- P0-3: 待支付 -->
+    <div v-else-if="state === 'WAIT_PAY'" class="mp-card center-card">
+      <div class="ring-icon warn">¥</div>
+      <h2 style="color:var(--color-primary-active)">抢购成功，请前往支付</h2>
+      <p class="secondary desc">订单已生成 · {{ orderNo }}<br />请在「我的公益订单」中完成支付或取消</p>
+      <router-link to="/pages/order/list" class="mp-btn mp-btn-primary">前往支付订单</router-link>
+    </div>
+
+    <!-- M10-B1: 失败 / 已取消 -->
+    <div v-else-if="state === 'FAILED' || state === 'CANCELLED'" class="mp-card center-card">
       <div class="ring-icon danger">✕</div>
-      <h2 style="color:var(--color-danger)">抢购失败</h2>
-      <p class="secondary desc">{{ msg || '订单创建失败，抢购资格已自动释放' }}</p>
+      <h2 style="color:var(--color-danger)">{{ state === 'CANCELLED' ? '订单已取消' : '抢购失败' }}</h2>
+      <p class="secondary desc">{{ msg || '订单创建失败或已取消，抢购资格已自动释放' }}</p>
       <router-link to="/pages/flash/index" class="mp-btn mp-btn-outline">返回抢购页</router-link>
     </div>
 
@@ -92,13 +100,17 @@ async function checkStatus() {
   polling = true
   try {
     const st = await http.get(`/api/orders/${orderNo.value}/status`)
-    if (st.status === 'PENDING_SHIP' || st.status === 'SHIPPED' || st.status === 'DONE') {
+    if (st.status === 'WAIT_PAY') {
+      state.value = 'WAIT_PAY'
+      clearTimeout(timer)
+      timer = null
+    } else if (st.status === 'PENDING_SHIP' || st.status === 'SHIPPED' || st.status === 'DONE') {
       state.value = 'SUCCESS'
       clearTimeout(timer)
       timer = null
-    } else if (st.status === 'FAILED') {
-      state.value = 'FAILED'
-      msg.value = st.failReason || '订单创建失败，抢购资格已释放'
+    } else if (st.status === 'FAILED' || st.status === 'CANCELLED') {
+      state.value = st.status
+      msg.value = st.failReason || (st.status === 'CANCELLED' ? '订单已取消，抢购资格已释放' : '订单创建失败，抢购资格已释放')
       clearTimeout(timer)
       timer = null
     }

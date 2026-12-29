@@ -22,7 +22,10 @@
         <div v-for="p in list" :key="p.id" class="card post-item">
           <div class="p-head">
             <router-link :to="`/users/${p.userId}`" class="p-user">
-              <div class="u-avatar">{{ (p.nickname || '爪').slice(0, 1) }}</div>
+              <div class="u-avatar">
+                <img v-if="p.avatar" :src="p.avatar" class="u-avatar-img" :alt="p.nickname || '爪友'" @error="(e) => e.target.style.display='none'" />
+                <span v-else>{{ (p.nickname || '爪').slice(0, 1) }}</span>
+              </div>
               <div>
                 <strong>{{ p.nickname || '爪友' }}</strong>
                 <div class="muted" style="font-size:12px">{{ p.city || '同城' }} · {{ fmt(p.createTime) }}</div>
@@ -33,6 +36,7 @@
                 v-if="userStore.user?.userId !== p.userId"
                 class="follow-btn"
                 :class="{ on: p.followed }"
+                :disabled="followingUid === p.userId"
                 @click="onFollow(p)"
               >{{ p.followed ? '已关注' : '+ 关注' }}</button>
               <span class="tag tag-green">{{ p.topic || '同城动态' }}</span>
@@ -40,7 +44,7 @@
           </div>
           <router-link :to="`/community/${p.id}`" class="p-body">
             <div class="p-content">{{ excerpt(p.content, 100) }}</div>
-            <img v-if="p.cover || (p.images && p.images.length)" :src="p.cover || p.images[0]" class="p-img" alt="动态封面" />
+            <img v-if="p.cover || (p.images && p.images.length)" :src="p.cover || p.images[0]" class="p-img" alt="动态封面" loading="lazy" />
           </router-link>
           <div class="p-actions">
             <button class="act-btn" :class="{ liked: p.liked }" @click="onLike(p)">{{ p.liked ? '❤️' : '🤍' }} 赞 {{ p.likeCount }}</button>
@@ -107,7 +111,7 @@
         </div>
         <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px">
           <button class="btn btn-outline" @click="pubOpen = false">取消</button>
-          <button class="btn btn-primary" :disabled="uploading" @click="onPublish">发布</button>
+          <button class="btn btn-primary" :disabled="uploading || publishing" @click="onPublish">{{ publishing ? '发布中...' : '发布' }}</button>
         </div>
       </div>
     </div>
@@ -116,26 +120,34 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import http, { toast } from '@/api/http'
 import { excerpt } from '@/utils/text'
 import { useUserStore } from '@/stores/user'
 import { CITY_GROUPS } from '@/utils/cities'
 import { currentCity, setCurrentCity } from '@/utils/city'
+import { useModalBehavior } from '@/utils/modal'
 
+const route = useRoute()
 const router = useRouter()
 const userStore = useUserStore()
-const tab = ref('recommend')
+const tabKeys = ['recommend', 'follow', 'city']
+const tab = ref(tabKeys.includes(route.query.tab) ? route.query.tab : 'recommend')
 const list = ref([])
-const page = ref(1)
+const page = ref(Math.max(1, Number(route.query.page) || 1))
 const pageSize = 10
 const total = ref(0)
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
 const city = ref(currentCity.value)
 const pubOpen = ref(false)
 const uploading = ref(false)
+const publishing = ref(false)
+const followingUid = ref(null)
+const likingId = ref(null)
 const topics = ['领养日记', '同城救助', '毛孩子日常', '科学养宠']
 const pubForm = reactive({ content: '', city: city.value, topic: '领养日记', images: [], cover: '' })
+
+useModalBehavior(pubOpen, () => { if (!publishing.value) pubOpen.value = false })
 const hotBoard = [
   { t: '#领养日记' },
   { t: '#同城救助' },
@@ -150,6 +162,7 @@ function filterTopic(tp) {
 
 async function load(p = page.value) {
   page.value = p
+  router.replace({ query: { tab: tab.value, ...(page.value > 1 ? { page: String(page.value) } : {}) } })
   const params = { tab: tab.value, page: page.value, size: pageSize }
   if (tab.value === 'city') params.city = city.value
   const res = await http.get('/api/posts', { params })
@@ -173,14 +186,20 @@ watch(currentCity, (c) => {
 })
 async function onFollow(p) {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent('/community')}`)
-  if (p.followed) {
-    await http.delete(`/api/follow/${p.userId}`)
-    list.value.forEach((item) => { if (item.userId === p.userId) item.followed = false })
-    toast('已取消关注')
-  } else {
-    await http.post(`/api/follow/${p.userId}`)
-    list.value.forEach((item) => { if (item.userId === p.userId) item.followed = true })
-    toast('关注成功')
+  if (followingUid.value) return
+  followingUid.value = p.userId
+  try {
+    if (p.followed) {
+      await http.delete(`/api/follow/${p.userId}`)
+      list.value.forEach((item) => { if (item.userId === p.userId) item.followed = false })
+      toast('已取消关注')
+    } else {
+      await http.post(`/api/follow/${p.userId}`)
+      list.value.forEach((item) => { if (item.userId === p.userId) item.followed = true })
+      toast('关注成功')
+    }
+  } finally {
+    followingUid.value = null
   }
 }
 function openPublish() {
@@ -215,21 +234,33 @@ function removeImage(i) {
   if (pubForm.cover === removed) pubForm.cover = pubForm.images[0] || ''
 }
 async function onPublish() {
+  if (publishing.value) return
   if (!pubForm.content.trim()) return toast('请输入动态内容')
   if (uploading.value) return toast('图片上传中，请稍候')
-  await http.post('/api/posts', {
-    content: pubForm.content,
-    city: pubForm.city,
-    topic: pubForm.topic,
-    images: pubForm.images,
-    cover: pubForm.cover || pubForm.images[0] || '',
-  })
-  toast('发布成功'); pubForm.content = ''; pubForm.images = []; pubForm.cover = ''; pubOpen.value = false; load()
+  publishing.value = true
+  try {
+    await http.post('/api/posts', {
+      content: pubForm.content,
+      city: pubForm.city,
+      topic: pubForm.topic,
+      images: pubForm.images,
+      cover: pubForm.cover || pubForm.images[0] || '',
+    })
+    toast('发布成功'); pubForm.content = ''; pubForm.images = []; pubForm.cover = ''; pubOpen.value = false; load(1)
+  } finally {
+    publishing.value = false
+  }
 }
 async function onLike(p) {
   if (!userStore.isLoggedIn) return router.push('/login?redirect=/community')
-  const res = await http.post(`/api/posts/${p.id}/like`)
-  p.liked = res.liked; p.likeCount = res.likeCount
+  if (likingId.value === p.id) return
+  likingId.value = p.id
+  try {
+    const res = await http.post(`/api/posts/${p.id}/like`)
+    p.liked = res.liked; p.likeCount = res.likeCount
+  } finally {
+    likingId.value = null
+  }
 }
 onMounted(load)
 </script>
@@ -253,7 +284,8 @@ onMounted(load)
   background: var(--color-brand-green); color: #fff; cursor: pointer;
 }
 .follow-btn.on { background: #EEECE8; color: var(--color-text-secondary); }
-.u-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0; }
+.u-avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-active); display: flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0; overflow: hidden; }
+.u-avatar-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .pub-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 .pm-label { font-size: 13px; color: var(--color-text-secondary); }
 .t-pill {

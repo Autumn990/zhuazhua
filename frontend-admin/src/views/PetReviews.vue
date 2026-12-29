@@ -30,7 +30,7 @@
       <el-table-column label="宠物" min-width="190">
         <template #default="{ row }">
           <div class="pet-cell">
-            <img :src="row.cover || '/static/pet/orange.jpg'" class="pet-thumb-img" :alt="row.name" />
+            <img :src="row.cover || '/static/pet/orange.jpg'" loading="lazy" class="pet-thumb-img" :alt="row.name" @error="(e) => (e.target.src = '/static/pet/orange.jpg')" />
             <div>
               <div class="pet-name">{{ row.name }}</div>
               <div class="pet-meta">{{ row.species }} · {{ row.breed || '未知品种' }}</div>
@@ -134,7 +134,7 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import http from '@/api/http'
 
 const loading = ref(false)
@@ -207,10 +207,7 @@ function openReject(row) {
 }
 
 async function doApprove() {
-  await ElMessageBox.confirm(
-    `确认通过「${approveTarget.value.name}」的送养申请？通过后将发布到用户端。`,
-    '审核确认',
-  )
+  if (submitting.value) return
   submitting.value = true
   try {
     await http.post(`/admin/pet-submissions/${approveTarget.value.id}/approve`, { shelterId: approveForm.shelterId })

@@ -1,6 +1,7 @@
 package com.zhuazhua.module.user.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.zhuazhua.common.BizException;
@@ -12,6 +13,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class MessageService {
@@ -46,6 +50,43 @@ public class MessageService {
     public long unreadCount(Long userId) {
         return messageMapper.selectCount(new LambdaQueryWrapper<Message>()
                 .eq(Message::getUserId, userId).eq(Message::getIsRead, 0));
+    }
+
+    /** 未读消息汇总（向后兼容保留 count，同时返回按类型分组的未读数 byType）。 */
+    public Map<String, Object> unreadSummary(Long userId) {
+        Map<String, Long> byType = new LinkedHashMap<>();
+        byType.put("ADOPTION", 0L);
+        byType.put("ORDER", 0L);
+        byType.put("INTERACT", 0L);
+        byType.put("SYSTEM", 0L);
+        List<Map<String, Object>> rows = messageMapper.selectMaps(new QueryWrapper<Message>()
+                .select("type", "COUNT(*) AS cnt")
+                .eq("user_id", userId)
+                .eq("is_read", 0)
+                .groupBy("type"));
+        long total = 0L;
+        if (rows != null) {
+            for (Map<String, Object> r : rows) {
+                if (r == null) {
+                    continue;
+                }
+                Object rawType = r.containsKey("type") ? r.get("type") : r.get("TYPE");
+                Object rawCnt = r.containsKey("cnt") ? r.get("cnt") : r.get("CNT");
+                if (rawType == null || !(rawCnt instanceof Number)) {
+                    continue;
+                }
+                long cnt = ((Number) rawCnt).longValue();
+                if (cnt < 0) {
+                    continue;
+                }
+                byType.put(String.valueOf(rawType), cnt);
+                total += cnt;
+            }
+        }
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("count", total);
+        res.put("byType", byType);
+        return res;
     }
 
     public void markRead(Long userId, Long id) {

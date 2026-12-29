@@ -4,4 +4,8 @@ import App from './App.vue'
 import router from './router'
 import './styles/web.css'
 
-createApp(App).use(createPinia()).use(router).mount('#app')
+const app = createApp(App)
+app.config.errorHandler = (err, _instance, info) => {
+  console.error('[WebVueError]', info, err)
+}
+app.use(createPinia()).use(router).mount('#app')

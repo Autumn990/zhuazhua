@@ -7,8 +7,8 @@
       </div>
       <div class="big-days">已连续签到 <span class="num">{{ info?.continuousDays || 0 }}</span> 天</div>
       <div class="muted" style="font-size:12px;margin-bottom:14px">当前积分：<strong class="num">{{ info?.points || 0 }}</strong> · 坚持签到助力流浪动物公益能量</div>
-      <button class="mp-btn mp-btn-primary" :disabled="info?.signedToday" @click="doSign">
-        {{ info?.signedToday ? '✓ 今日已签到' : '今日立即签到 · 领积分' }}
+      <button class="mp-btn mp-btn-primary" :disabled="info?.signedToday || signing" @click="doSign">
+        {{ info?.signedToday ? '✓ 今日已签到' : (signing ? '签到中...' : '今日立即签到 · 领积分') }}
       </button>
       <div class="milestones">
         <div v-for="m in [3, 7, 14, 21]" :key="m" class="ms-item" :class="{ done: (info?.continuousDays || 0) >= m }">
@@ -40,6 +40,7 @@ import BrandLogo from '@/components/BrandLogo.vue'
 import http, { toast } from '@/utils/request'
 
 const info = ref(null)
+const signing = ref(false)
 const now = new Date()
 const year = now.getFullYear()
 const month = now.getMonth() + 1
@@ -51,8 +52,14 @@ const signedSet = computed(() => new Set(info.value?.monthSignedDays || []))
 
 onMounted(async () => { info.value = await http.get('/api/user/sign/info') })
 async function doSign() {
-  info.value = await http.post('/api/user/sign')
-  toast(`签到成功，+${info.value.pointsGain} 积分`)
+  if (signing.value || info.value?.signedToday) return
+  signing.value = true
+  try {
+    info.value = await http.post('/api/user/sign')
+    toast(`签到成功，+${info.value.pointsGain} 积分`)
+  } finally {
+    signing.value = false
+  }
 }
 </script>
 

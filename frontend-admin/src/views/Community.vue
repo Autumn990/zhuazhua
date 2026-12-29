@@ -57,7 +57,7 @@
     <template v-else>
       <div class="filter-bar">
         <el-input v-model="postQuery.keyword" placeholder="搜索动态内容" clearable style="width: 240px" @keyup.enter="loadPosts(1)" />
-        <el-select v-model="postQuery.city" placeholder="全部城市" filterable clearable style="width: 160px" @change="loadPosts(1)">
+        <el-select v-if="isPlatformAdmin" v-model="postQuery.city" placeholder="全部城市" filterable clearable style="width: 160px" @change="loadPosts(1)">
           <el-option-group v-for="g in CITY_GROUPS" :key="g.province" :label="g.province">
             <el-option v-for="c in g.cities" :key="c" :label="c" :value="c" />
           </el-option-group>
@@ -158,6 +158,7 @@ async function takedownPost(row) {
   await ElMessageBox.confirm('确认下架该动态？下架后用户端将不可见。', '下架动态', { type: 'warning' })
   await http.delete(`/admin/posts/${row.id}`)
   ElMessage.success('已下架')
+  window.dispatchEvent(new Event('admin-pending-changed'))
   loadPosts()
 }
 
@@ -169,6 +170,7 @@ async function handle(row, action) {
   )
   await http.post(`/admin/reports/${row.report.id}/handle`, { action, remark: value || '' })
   ElMessage.success('处理完成')
+  window.dispatchEvent(new Event('admin-pending-changed'))
   load()
 }
 

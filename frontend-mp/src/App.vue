@@ -19,7 +19,7 @@
         <div class="nav-right">
           <router-link v-if="route.path === '/pages/index/index'" to="/pages/user/messages" class="bell-btn" title="消息中心">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-            <span class="bell-dot"></span>
+            <span v-if="unreadState.count > 0" class="bell-badge">{{ unreadState.count > 99 ? '99+' : unreadState.count }}</span>
           </router-link>
           <span class="capsule">
             <span>•••</span>
@@ -29,7 +29,7 @@
         </div>
       </header>
 
-      <main class="mp-scroll">
+      <main ref="scrollRef" class="mp-scroll">
         <router-view />
       </main>
 
@@ -53,7 +53,10 @@
           <span>社区</span>
         </router-link>
         <router-link to="/pages/user/profile" class="tab-item" :class="{ active: route.path === '/pages/user/profile' }">
-          <svg width="21" height="21" viewBox="0 0 24 24" :fill="route.path === '/pages/user/profile' ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>
+          <span class="tab-ic-wrap">
+            <svg width="21" height="21" viewBox="0 0 24 24" :fill="route.path === '/pages/user/profile' ? 'currentColor' : 'none'" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/></svg>
+            <span v-if="unreadState.count > 0" class="tab-dot"></span>
+          </span>
           <span>我的</span>
         </router-link>
       </nav>
@@ -64,10 +67,11 @@
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import http, { registerToast, getToken, getUser, toast } from '@/utils/request'
 import { currentCity, setCurrentCity } from '@/utils/city'
+import { unreadState, refreshUnread, resetUnread } from '@/utils/unread'
 import BrandLogo from '@/components/BrandLogo.vue'
 import CityPicker from '@/components/CityPicker.vue'
 
@@ -75,10 +79,41 @@ const route = useRoute()
 const router = useRouter()
 const msg = ref('')
 const showPicker = ref(false)
+const scrollRef = ref(null)
 let timer = null
+let unreadTimer = null
 registerToast((m) => { msg.value = m; clearTimeout(timer); timer = setTimeout(() => { msg.value = '' }, 2400) })
 
 const isProfilePage = computed(() => route.path === '/pages/user/profile')
+
+function onVisibility() {
+  if (!document.hidden) refreshUnread()
+}
+
+watch(() => route.fullPath, () => {
+  if (scrollRef.value) scrollRef.value.scrollTop = 0
+  refreshUnread()
+})
+
+onMounted(() => {
+  refreshUnread()
+  window.addEventListener('focus', refreshUnread)
+  window.addEventListener('mp-auth-expired', resetUnread)
+  document.addEventListener('visibilitychange', onVisibility)
+  unreadTimer = setInterval(() => {
+    if (!document.hidden) refreshUnread()
+  }, 20000)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('focus', refreshUnread)
+  window.removeEventListener('mp-auth-expired', resetUnread)
+  document.removeEventListener('visibilitychange', onVisibility)
+  if (unreadTimer) {
+    clearInterval(unreadTimer)
+    unreadTimer = null
+  }
+})
 
 async function pickCity(city) {
   setCurrentCity(city)
@@ -129,7 +164,11 @@ async function pickCity(city) {
 .nav-title { font-weight: 700; font-size: 16px; }
 .nav-right { display: flex; align-items: center; gap: 8px; }
 .bell-btn { position: relative; display: flex; align-items: center; }
-.bell-dot { position: absolute; top: -1px; right: 0; width: 6px; height: 6px; border-radius: 50%; background: var(--color-danger); }
+.bell-badge {
+  position: absolute; top: -6px; right: -8px; min-width: 15px; height: 15px; padding: 0 3px;
+  border-radius: 999px; background: var(--color-danger); color: #fff; font-size: 9px;
+  line-height: 13px; font-weight: 700; text-align: center; border: 1.5px solid #fff;
+}
 .capsule {
   display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
   border-radius: 999px; background: rgba(255,255,255,0.8); border: 1px solid rgba(57,59,56,0.12);
@@ -148,6 +187,11 @@ async function pickCity(city) {
   gap: 2px; font-size: 11px; color: var(--color-text-secondary); white-space: nowrap;
 }
 .tab-item.active { color: var(--color-primary); font-weight: 600; }
+.tab-ic-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+.tab-dot {
+  position: absolute; top: -2px; right: -4px; width: 7px; height: 7px;
+  border-radius: 50%; background: var(--color-danger); border: 1.5px solid #fff;
+}
 .tab-publish { position: relative; margin-top: -18px; }
 .pub-circle {
   width: 44px; height: 44px; border-radius: 50%; background: var(--color-primary);

@@ -50,6 +50,7 @@ const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '')
 
 async function load() { list.value = await http.get('/api/adoptions/mine') }
 async function cancelApp(id) {
+  if (!window.confirm('确认撤回本次领养申请吗？')) return
   await http.post(`/api/adoptions/${id}/cancel`)
   toast('已撤回申请，宠物已恢复待领养')
   load()

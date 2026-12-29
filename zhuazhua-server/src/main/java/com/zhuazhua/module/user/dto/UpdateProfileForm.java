@@ -13,6 +13,7 @@ public class UpdateProfileForm {
     @Pattern(regexp = ".*\\S.*", message = "昵称不能为空白")
     private String nickname;
     @Size(max = 255, message = "头像地址过长")
+    @Pattern(regexp = "^$|^(?:/files/|/static/).+", message = "头像地址非法")
     private String avatar;
     @Min(0)
     @Max(2)

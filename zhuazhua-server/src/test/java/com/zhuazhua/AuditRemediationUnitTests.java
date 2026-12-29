@@ -834,4 +834,112 @@ class AuditRemediationUnitTests {
         assertEquals(200, controller.reviewCert(1L, Map.of("approve", true, "remark", "通过")).getCode());
         verify(shelterService).reviewCert(1L, true, "通过");
     }
+
+    @Test
+    void p0_authInterceptorBlocksMatrixAndDoubleSlashAdminBypass() throws Exception {
+        AuthInterceptor interceptor = new AuthInterceptor();
+        AdminShelterController shelterCtrl = new AdminShelterController();
+        Method dashboard = AdminShelterController.class.getMethod("dashboard");
+
+        LoginUser normalUser = new LoginUser();
+        normalUser.setUserId(3L);
+        normalUser.setRole(LoginUser.ROLE_USER);
+        UserHolder.set(normalUser);
+
+        MockHttpServletResponse r1 = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(new MockHttpServletRequest("GET", "/admin;x=1/dashboard"), r1, new HandlerMethod(shelterCtrl, dashboard)));
+        assertEquals(403, r1.getStatus());
+
+        MockHttpServletResponse r2 = new MockHttpServletResponse();
+        assertFalse(interceptor.preHandle(new MockHttpServletRequest("GET", "//admin/dashboard"), r2, new HandlerMethod(shelterCtrl, dashboard)));
+        assertEquals(403, r2.getStatus());
+    }
+
+    @Test
+    void p1_refreshTokenInterceptorDeletesCorruptedHashWithoutUserId() {
+        StringRedisTemplate redis = mock(StringRedisTemplate.class);
+        org.springframework.data.redis.core.HashOperations<String, Object, Object> hashOps = mock(org.springframework.data.redis.core.HashOperations.class);
+        when(redis.opsForHash()).thenReturn(hashOps);
+        when(hashOps.entries(SessionKeys.TOKEN_PREFIX + "zombie")).thenReturn(Map.of("nickname", "ghost"));
+
+        com.zhuazhua.security.RefreshTokenInterceptor interceptor = new com.zhuazhua.security.RefreshTokenInterceptor(redis);
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/user/me");
+        req.addHeader(SessionKeys.HEADER, "zombie");
+        assertTrue(interceptor.preHandle(req, new MockHttpServletResponse(), new Object()));
+        verify(redis).delete(SessionKeys.TOKEN_PREFIX + "zombie");
+        assertNull(UserHolder.get());
+    }
+
+    @Test
+    void p1_homeControllerSanitizesPrivateCertImage() {
+        com.zhuazhua.module.shelter.controller.HomeController home = new com.zhuazhua.module.shelter.controller.HomeController();
+        ShelterMapper shelterMapper = mock(ShelterMapper.class);
+        ReflectionTestUtils.setField(home, "shelterMapper", shelterMapper);
+
+        Shelter s = new Shelter();
+        s.setId(1L);
+        s.setName("阳光救助站");
+        s.setCertImage("/admin/shelter/cert/file/20261225/secret.png");
+        when(shelterMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of(s));
+        when(shelterMapper.selectById(1L)).thenReturn(s);
+
+        assertNull(home.shelters().getData().get(0).getCertImage());
+        assertNull(home.shelter(1L).getData().getCertImage());
+    }
+
+    @Test
+    void p1_submitCertRejectsExternalUrlAndReviewCertRequiresPendingStatus() {
+        ShelterService service = new ShelterService();
+        ShelterMapper shelterMapper = mock(ShelterMapper.class);
+        ReflectionTestUtils.setField(service, "shelterMapper", shelterMapper);
+
+        BizException badPrefix = assertThrows(BizException.class,
+                () -> service.submitCert(1L, "https://evil.example.com/probe.png"));
+        assertEquals(400, badPrefix.getCode());
+
+        Shelter unsubmitted = new Shelter();
+        unsubmitted.setId(2L);
+        unsubmitted.setCertStatus(0);
+        when(shelterMapper.selectById(2L)).thenReturn(unsubmitted);
+
+        BizException notPending = assertThrows(BizException.class,
+                () -> service.reviewCert(2L, true, "skip"));
+        assertEquals(409, notPending.getCode());
+    }
+
+    @Test
+    void p1_deleteCommentCascadesGrandchildReplies() {
+        CommunityService service = new CommunityService();
+        PostCommentMapper commentMapper = mock(PostCommentMapper.class);
+        PostMapper postMapper = mock(PostMapper.class);
+        ReflectionTestUtils.setField(service, "commentMapper", commentMapper);
+        ReflectionTestUtils.setField(service, "postMapper", postMapper);
+
+        PostComment child = new PostComment();
+        child.setId(101L);
+        PostComment grandChild = new PostComment();
+        grandChild.setId(102L);
+        when(commentMapper.update(isNull(), any(LambdaUpdateWrapper.class))).thenReturn(1, 2);
+        when(commentMapper.selectList(any(LambdaQueryWrapper.class)))
+                .thenReturn(List.of(child))
+                .thenReturn(List.of(grandChild))
+                .thenReturn(List.of());
+
+        service.deleteComment(3L, 50L, 100L);
+        verify(commentMapper, times(3)).selectList(any(LambdaQueryWrapper.class));
+        verify(postMapper).update(isNull(), any(LambdaUpdateWrapper.class));
+    }
+
+    @Test
+    void p1_traceIdFilterReplacesInvalidHeaderWithUuid() throws Exception {
+        com.zhuazhua.common.TraceIdFilter filter = new com.zhuazhua.common.TraceIdFilter();
+        MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/home");
+        req.addHeader(com.zhuazhua.common.TraceIdFilter.HEADER, "bad\r\nFAKE_AUDIT");
+        MockHttpServletResponse resp = new MockHttpServletResponse();
+        filter.doFilter(req, resp, (r, s) -> {});
+        String out = resp.getHeader(com.zhuazhua.common.TraceIdFilter.HEADER);
+        assertNotNull(out);
+        assertFalse(out.contains("\n") || out.contains(" "));
+        assertTrue(out.matches("^[A-Za-z0-9_-]{8,64}$"));
+    }
 }

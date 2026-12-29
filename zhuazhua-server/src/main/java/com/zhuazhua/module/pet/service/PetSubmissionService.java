@@ -293,8 +293,8 @@ public class PetSubmissionService {
         String normalizedCity = com.zhuazhua.common.CityUtils.normalize(city);
         List<Shelter> shelters = shelterMapper.selectList(new LambdaQueryWrapper<Shelter>().orderByAsc(Shelter::getId));
         for (Shelter shelter : shelters) {
-            if (StringUtils.hasText(normalizedCity) && shelter.getAddress() != null
-                    && shelter.getAddress().replace("市", "").contains(normalizedCity)) {
+            if (StringUtils.hasText(normalizedCity)
+                    && normalizedCity.equals(com.zhuazhua.common.CityUtils.cityOfAddress(shelter.getAddress()))) {
                 return shelter.getId();
             }
         }
@@ -367,6 +367,9 @@ public class PetSubmissionService {
                     if (img.length() > 255) {
                         throw new BizException("图片地址过长");
                     }
+                    if (!img.startsWith("/files/") && !img.startsWith("/static/")) {
+                        throw new BizException("图片地址非法，请通过上传接口上传");
+                    }
                     imgs.add(img);
                 }
             }
@@ -380,6 +383,9 @@ public class PetSubmissionService {
         }
         if (cover.length() > 255) {
             throw new BizException("封面地址过长");
+        }
+        if (!cover.isEmpty() && !cover.startsWith("/files/") && !cover.startsWith("/static/")) {
+            throw new BizException("封面地址非法，请通过上传接口上传");
         }
 
         PetSubmission s = new PetSubmission();
@@ -483,14 +489,14 @@ public class PetSubmissionService {
         }
     }
 
-    /** 按发布人城市推荐归属救助站：救助站地址中包含城市简称即匹配。 */
+    /** 按发布人城市推荐归属救助站：使用 CityUtils.cityOfAddress 精确匹配城市。 */
     private static Shelter suggestShelter(String city, List<Shelter> shelters) {
         String c = normalizeCity(city);
         if (c.isEmpty()) {
             return null;
         }
         for (Shelter sh : shelters) {
-            if (sh.getAddress() != null && sh.getAddress().contains(c)) {
+            if (c.equals(com.zhuazhua.common.CityUtils.cityOfAddress(sh.getAddress()))) {
                 return sh;
             }
         }

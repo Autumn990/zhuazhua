@@ -50,9 +50,15 @@
             <div v-if="o.logisticsNo" class="log-line">🚚 {{ o.logisticsCompany }} {{ o.logisticsNo }}<span v-if="o.shipTime" class="muted"> · 发货时间 {{ fmt(o.shipTime) }}</span></div>
           </div>
           <div v-if="o.status === 0 || o.status === 1 || o.status === 2" class="ord-foot" style="gap:8px">
-            <button v-if="o.status === 0" class="btn btn-primary btn-sm" @click="pay(o.orderNo)">立即支付</button>
-            <button v-if="o.status === 0 || o.status === 1" class="btn btn-outline btn-sm" @click="cancel(o.orderNo)">取消订单</button>
-            <button v-if="o.status === 2" class="btn btn-green btn-sm" @click="confirm(o.orderNo)">确认收货</button>
+            <button v-if="o.status === 0" class="btn btn-primary btn-sm" :disabled="actingOrderNo === o.orderNo" @click="pay(o.orderNo)">
+              {{ actingOrderNo === o.orderNo ? '处理中...' : '立即支付' }}
+            </button>
+            <button v-if="o.status === 0 || o.status === 1" class="btn btn-outline btn-sm" :disabled="actingOrderNo === o.orderNo" @click="cancel(o.orderNo)">
+              {{ actingOrderNo === o.orderNo ? '处理中...' : '取消订单' }}
+            </button>
+            <button v-if="o.status === 2" class="btn btn-green btn-sm" :disabled="actingOrderNo === o.orderNo" @click="confirm(o.orderNo)">
+              {{ actingOrderNo === o.orderNo ? '处理中...' : '确认收货' }}
+            </button>
           </div>
         </div>
       </div>
@@ -86,6 +92,7 @@ const list = ref([])
 const total = ref(0)
 const page = ref(1)
 const size = 10
+const actingOrderNo = ref('')
 const fmt = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 
 async function load(p = 1) {
@@ -97,22 +104,40 @@ async function load(p = 1) {
 }
 
 async function pay(no) {
-  await http.post(`/api/mall/supplies/orders/${no}/pay`)
-  toast('支付成功，等待救助站发货')
-  load(page.value)
+  if (actingOrderNo.value) return
+  actingOrderNo.value = no
+  try {
+    await http.post(`/api/mall/supplies/orders/${no}/pay`)
+    toast('支付成功，等待救助站发货')
+    await load(page.value)
+  } finally {
+    actingOrderNo.value = ''
+  }
 }
 
 async function cancel(no) {
+  if (actingOrderNo.value) return
   if (!window.confirm('确认取消该订单吗？取消后将自动退回库存。')) return
-  await http.post(`/api/mall/supplies/orders/${no}/confirm`.replace('/confirm', '/cancel'))
-  toast('订单已取消')
-  load(page.value)
+  actingOrderNo.value = no
+  try {
+    await http.post(`/api/mall/supplies/orders/${no}/cancel`)
+    toast('订单已取消')
+    await load(page.value)
+  } finally {
+    actingOrderNo.value = ''
+  }
 }
 
 async function confirm(no) {
-  await http.post(`/api/mall/supplies/orders/${no}/confirm`)
-  toast('已确认收货')
-  load(page.value)
+  if (actingOrderNo.value) return
+  actingOrderNo.value = no
+  try {
+    await http.post(`/api/mall/supplies/orders/${no}/confirm`)
+    toast('已确认收货')
+    await load(page.value)
+  } finally {
+    actingOrderNo.value = ''
+  }
 }
 
 onMounted(() => load(1))

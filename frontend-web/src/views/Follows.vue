@@ -8,10 +8,14 @@
         <button class="tab" :class="{ active: mode === 'followers' }" @click="switchMode('followers')">粉丝</button>
       </div>
 
-      <div v-if="list.length">
+      <div v-if="loading" class="empty-box" style="margin-top:16px">加载中...</div>
+      <div v-else-if="list.length">
         <div v-for="u in list" :key="u.id" class="u-row">
           <router-link :to="`/users/${u.id}`" class="u-main">
-            <span class="u-av">{{ (u.nickname || '爪').slice(0, 1) }}</span>
+            <span class="u-av">
+              <img v-if="u.avatar" :src="u.avatar" class="u-av-img" :alt="u.nickname || '爪友'" @error="(e) => e.target.style.display='none'" />
+              <span v-else>{{ (u.nickname || '爪').slice(0, 1) }}</span>
+            </span>
             <div style="min-width:0">
               <strong>{{ u.nickname || '爪友' }}</strong>
               <div class="muted" style="font-size:12px;margin-top:2px">{{ u.bio || '热爱小动物的爪友' }}</div>
@@ -21,6 +25,7 @@
             v-if="!isSelf(u.id)"
             class="btn btn-sm"
             :class="u.followed ? 'btn-outline' : 'btn-green'"
+            :disabled="actingUid === u.id"
             @click="toggleFollow(u)"
           >
             {{ u.followed ? '已关注' : '+ 关注' }}
@@ -44,15 +49,20 @@ const userStore = useUserStore()
 const uid = computed(() => route.params.id)
 const mode = ref(route.query.type === 'followers' ? 'followers' : 'following')
 const list = ref([])
+const loading = ref(false)
+const actingUid = ref(null)
 
 const isSelf = (id) => Number(userStore.user?.userId) === Number(id)
 
 async function load() {
+  loading.value = true
   try {
     const res = await http.get(`/api/users/${uid.value}/${mode.value}`)
     list.value = res.list || []
   } catch {
     list.value = []
+  } finally {
+    loading.value = false
   }
 }
 
@@ -64,14 +74,20 @@ function switchMode(m) {
 
 async function toggleFollow(u) {
   if (!userStore.isLoggedIn) return router.push(`/login?redirect=${encodeURIComponent(route.fullPath)}`)
-  if (u.followed) {
-    await http.delete(`/api/follow/${u.id}`)
-    u.followed = false
-    toast('已取消关注')
-  } else {
-    await http.post(`/api/follow/${u.id}`)
-    u.followed = true
-    toast('关注成功')
+  if (actingUid.value) return
+  actingUid.value = u.id
+  try {
+    if (u.followed) {
+      await http.delete(`/api/follow/${u.id}`)
+      u.followed = false
+      toast('已取消关注')
+    } else {
+      await http.post(`/api/follow/${u.id}`)
+      u.followed = true
+      toast('关注成功')
+    }
+  } finally {
+    actingUid.value = null
   }
 }
 
@@ -96,6 +112,7 @@ onMounted(load)
 .u-main { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; }
 .u-av {
   width: 44px; height: 44px; border-radius: 50%; background: var(--color-primary-soft); color: var(--color-primary-active);
-  display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; flex-shrink: 0; overflow: hidden;
 }
+.u-av-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 </style>

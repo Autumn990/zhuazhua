@@ -17,11 +17,20 @@ export function clearAuth() {
   localStorage.removeItem('zz_mp_user')
 }
 
+let redirecting401 = false
 function clearAndRedirectLogin() {
   clearAuth()
-  toast('请先登录')
+  window.dispatchEvent(new Event('mp-auth-expired'))
+  if (redirecting401) return
+  redirecting401 = true
+  toast('登录已过期，请重新登录')
   if (!location.pathname.endsWith('/login')) {
-    location.href = '/pages/user/login'
+    setTimeout(() => {
+      redirecting401 = false
+      location.href = '/pages/user/login'
+    }, 300)
+  } else {
+    redirecting401 = false
   }
 }
 
@@ -39,25 +48,29 @@ http.interceptors.request.use((config) => {
 http.interceptors.response.use(
   (resp) => {
     const res = resp.data
+    const silent = Boolean(resp.config?.silent)
     if (res && typeof res.code === 'number') {
       if (res.code === 200) return res.data
       if (res.code === 401) {
-        clearAndRedirectLogin()
+        if (!silent) clearAndRedirectLogin()
+        else { clearAuth(); window.dispatchEvent(new Event('mp-auth-expired')) }
         return Promise.reject(new Error(res.message || '未登录'))
       }
       if (res.code === 403) {
-        toast(res.message || '无权访问')
+        if (!silent) toast(res.message || '无权访问')
         return Promise.reject(new Error(res.message || '无权访问'))
       }
-      toast(res.message || '请求失败')
+      if (!silent) toast(res.message || '请求失败')
       return Promise.reject(new Error(res.message || '请求失败'))
     }
     return res
   },
   (err) => {
+    const silent = Boolean(err.config?.silent)
     if (err.response?.status === 401) {
-      clearAndRedirectLogin()
-    } else {
+      if (!silent) clearAndRedirectLogin()
+      else { clearAuth(); window.dispatchEvent(new Event('mp-auth-expired')) }
+    } else if (!silent) {
       toast(err.response?.data?.message || err.message || '网络异常')
     }
     return Promise.reject(err)

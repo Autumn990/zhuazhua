@@ -40,7 +40,7 @@
           </div>
           <div v-else-if="certPreviewError" class="cert-tip err">{{ certPreviewError }}</div>
         </el-form-item>
-        <el-button type="primary" :disabled="form.certStatus === 2" @click="onSubmitCert">
+        <el-button type="primary" :disabled="form.certStatus === 2" :loading="certSubmitting" @click="onSubmitCert">
           {{ form.certStatus === 2 ? '已完成认证' : '提交认证材料' }}
         </el-button>
       </el-form>
@@ -62,11 +62,13 @@ import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
 const saving = ref(false)
+const certSubmitting = ref(false)
 const certImage = ref('')
 const certPreviewUrl = ref('')
 const certPreviewError = ref('')
 const previewOpen = ref(false)
 let blobUrl = ''
+let previewSeq = 0
 const form = reactive({ name: '', phone: '', businessHours: '', address: '', intro: '', certStatus: 0 })
 const certMap = {
   0: { label: '未认证', type: 'info' },
@@ -84,19 +86,21 @@ function clearBlob() {
 }
 
 async function loadCertPreview(url) {
+  const seq = ++previewSeq
   clearBlob()
   const trimmed = (url || '').trim()
   if (!trimmed) return
   if (trimmed.startsWith('/admin/shelter/cert/file/')) {
     try {
       const blob = await http.get(trimmed, { responseType: 'blob' })
+      if (seq !== previewSeq) return
       blobUrl = URL.createObjectURL(blob)
       certPreviewUrl.value = blobUrl
     } catch {
-      certPreviewError.value = '预览加载失败或无权查看'
+      if (seq === previewSeq) certPreviewError.value = '预览加载失败或无权查看'
     }
-  } else if (/^https?:\/\//.test(trimmed) || trimmed.startsWith('/files/')) {
-    certPreviewUrl.value = trimmed
+  } else if (trimmed) {
+    certPreviewError.value = '请通过上传按钮提交私有认证材料'
   }
 }
 
@@ -135,11 +139,17 @@ async function onUploadCert(e) {
 }
 
 async function onSubmitCert() {
+  if (certSubmitting.value) return
   if (form.certStatus === 2) return ElMessage.info('该救助站已通过认证')
   if (!certImage.value.trim()) return ElMessage.warning('请上传或填写认证材料 URL')
-  await http.post('/admin/shelter/cert', { certImage: certImage.value.trim() })
-  ElMessage.success('已提交认证材料')
-  load()
+  certSubmitting.value = true
+  try {
+    await http.post('/admin/shelter/cert', { certImage: certImage.value.trim() })
+    ElMessage.success('已提交认证材料')
+    load()
+  } finally {
+    certSubmitting.value = false
+  }
 }
 
 onMounted(load)

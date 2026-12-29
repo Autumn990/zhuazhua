@@ -8,46 +8,48 @@
       <p class="muted slogan">让每一份相遇，都成为温暖的开始。</p>
 
       <div class="mode-tabs">
-        <button class="mtab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
-        <button class="mtab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
+        <button type="button" class="mtab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
+        <button type="button" class="mtab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
       </div>
 
-      <div class="field">
-        <label>用户名</label>
-        <input v-model="form.username" class="mp-input" placeholder="请输入用户名（3-20位字母/数字）" />
-      </div>
-      <div v-if="mode === 'register'" class="field">
-        <label>名称（可选）</label>
-        <input v-model="form.nickname" class="mp-input" placeholder="例如：温暖铲屎官" />
-      </div>
-      <div class="field">
-        <label>密码</label>
-        <input v-model="form.password" type="password" class="mp-input" placeholder="请输入密码（至少6位）" />
-      </div>
-      <div v-if="mode === 'register'" class="field">
-        <label>确认密码</label>
-        <input v-model="form.confirmPassword" type="password" class="mp-input" placeholder="请再次输入密码" />
-      </div>
-      <div v-if="mode === 'register'" class="field">
-        <label>图片验证码</label>
-        <div class="cap-row">
-          <input v-model="form.captchaCode" class="mp-input" maxlength="4" placeholder="输入右侧字符" @keyup.enter="submit" />
-          <img
-            v-if="captchaImg"
-            :src="captchaImg"
-            class="cap-img"
-            title="点击刷新验证码"
-            alt="验证码"
-            @click="loadCaptcha"
-          />
-          <button v-else class="mp-btn mp-btn-soft mp-btn-sm" @click="loadCaptcha">加载</button>
+      <form @submit.prevent="submit">
+        <div class="field">
+          <label>用户名</label>
+          <input v-model="form.username" class="mp-input" placeholder="请输入用户名（3-20位字母/数字）" autocomplete="username" />
         </div>
-        <div class="muted" style="font-size:11px;margin-top:4px">看不清？点击图片刷新验证码</div>
-      </div>
+        <div v-if="mode === 'register'" class="field">
+          <label>名称（可选）</label>
+          <input v-model="form.nickname" class="mp-input" placeholder="例如：温暖铲屎官" />
+        </div>
+        <div class="field">
+          <label>密码</label>
+          <input v-model="form.password" type="password" class="mp-input" placeholder="请输入密码（至少6位）" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" />
+        </div>
+        <div v-if="mode === 'register'" class="field">
+          <label>确认密码</label>
+          <input v-model="form.confirmPassword" type="password" class="mp-input" placeholder="请再次输入密码" autocomplete="new-password" />
+        </div>
+        <div v-if="mode === 'register'" class="field">
+          <label>图片验证码</label>
+          <div class="cap-row">
+            <input v-model="form.captchaCode" class="mp-input" maxlength="4" placeholder="输入右侧字符" />
+            <img
+              v-if="captchaImg"
+              :src="captchaImg"
+              class="cap-img"
+              title="点击刷新验证码"
+              alt="验证码"
+              @click="loadCaptcha"
+            />
+            <button v-else type="button" class="mp-btn mp-btn-soft mp-btn-sm" @click="loadCaptcha">加载</button>
+          </div>
+          <div class="muted" style="font-size:11px;margin-top:4px">看不清？点击图片刷新验证码</div>
+        </div>
 
-      <button class="mp-btn mp-btn-primary" style="margin-top:8px" :disabled="loading" @click="submit">
-        {{ loading ? '提交中...' : mode === 'login' ? '立即登录' : '注册并登录' }}
-      </button>
+        <button type="submit" class="mp-btn mp-btn-primary" style="margin-top:8px" :disabled="loading">
+          {{ loading ? '提交中...' : mode === 'login' ? '立即登录' : '注册并登录' }}
+        </button>
+      </form>
 
       <div v-if="showDemo" class="demo-box">
         <span>演示账号：<code>xiaonuan</code></span>
@@ -92,7 +94,7 @@ function switchMode(m) {
   if (m === 'register') {
     if (form.username === 'xiaonuan') form.username = ''
     loadCaptcha()
-  } else if (!form.username) {
+  } else if (showDemo && !form.username) {
     form.username = 'xiaonuan'
   }
 }
@@ -108,7 +110,15 @@ async function submit() {
     const url = mode.value === 'login' ? '/api/auth/login-password' : '/api/auth/register'
     const data = await http.post(url, form)
     setAuth(data)
-    syncCityFromUser(data)
+    let merged = data
+    try {
+      const me = await http.get('/api/user/me', { silent: true })
+      if (me) {
+        merged = { ...data, ...me, token: data.token, userId: me.id ?? data.userId }
+        setAuth(merged)
+      }
+    } catch { /* ignore */ }
+    syncCityFromUser(merged)
     toast(mode.value === 'login' ? '登录成功' : '注册成功，已自动登录')
     router.replace('/pages/user/profile')
   } catch {

@@ -9,6 +9,8 @@ import com.zhuazhua.module.mall.entity.MallOrder;
 import com.zhuazhua.module.mall.mapper.FlashActivityMapper;
 import com.zhuazhua.module.mall.mapper.MallOrderMapper;
 import com.zhuazhua.module.mall.service.FlashService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -19,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Tag(name = "后台-抢购活动")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/activities")
 public class AdminActivityController {

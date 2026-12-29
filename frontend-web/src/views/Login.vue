@@ -8,45 +8,47 @@
       <p class="muted" style="margin: 4px 0 20px; font-size: 13px">让每一份相遇，都成为温暖的开始。</p>
 
       <div class="mode-tabs">
-        <button class="mtab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
-        <button class="mtab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
+        <button type="button" class="mtab" :class="{ active: mode === 'login' }" @click="switchMode('login')">登录</button>
+        <button type="button" class="mtab" :class="{ active: mode === 'register' }" @click="switchMode('register')">注册</button>
       </div>
 
-      <div class="field">
-        <label>用户名</label>
-        <input v-model="form.username" class="input" placeholder="3-20 位字母、数字或下划线" />
-      </div>
-      <div v-if="mode === 'register'" class="field">
-        <label>名称（可选）</label>
-        <input v-model="form.nickname" class="input" placeholder="例如：温暖铲屎官" />
-      </div>
-      <div class="field">
-        <label>密码</label>
-        <input v-model="form.password" type="password" class="input" placeholder="至少 6 位密码" />
-      </div>
-      <div v-if="mode === 'register'" class="field">
-        <label>确认密码</label>
-        <input v-model="form.confirmPassword" type="password" class="input" placeholder="请再次输入密码" />
-      </div>
-      <div v-if="mode === 'register'" class="field">
-        <label>图片验证码</label>
-        <div class="cap-row">
-          <input v-model="form.captchaCode" class="input" maxlength="4" placeholder="输入右侧字符" @keyup.enter="onSubmit" />
-          <img
-            v-if="captchaImg"
-            :src="captchaImg"
-            class="cap-img"
-            title="点击刷新验证码"
-            alt="验证码"
-            @click="loadCaptcha"
-          />
-          <button v-else class="btn btn-soft btn-sm" @click="loadCaptcha">加载</button>
+      <form @submit.prevent="onSubmit">
+        <div class="field">
+          <label>用户名</label>
+          <input v-model="form.username" class="input" placeholder="3-20 位字母、数字或下划线" autocomplete="username" />
         </div>
-      </div>
+        <div v-if="mode === 'register'" class="field">
+          <label>名称（可选）</label>
+          <input v-model="form.nickname" class="input" placeholder="例如：温暖铲屎官" />
+        </div>
+        <div class="field">
+          <label>密码</label>
+          <input v-model="form.password" type="password" class="input" placeholder="至少 6 位密码" :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" />
+        </div>
+        <div v-if="mode === 'register'" class="field">
+          <label>确认密码</label>
+          <input v-model="form.confirmPassword" type="password" class="input" placeholder="请再次输入密码" autocomplete="new-password" />
+        </div>
+        <div v-if="mode === 'register'" class="field">
+          <label>图片验证码</label>
+          <div class="cap-row">
+            <input v-model="form.captchaCode" class="input" maxlength="4" placeholder="输入右侧字符" />
+            <img
+              v-if="captchaImg"
+              :src="captchaImg"
+              class="cap-img"
+              title="点击刷新验证码"
+              alt="验证码"
+              @click="loadCaptcha"
+            />
+            <button v-else type="button" class="btn btn-soft btn-sm" @click="loadCaptcha">加载</button>
+          </div>
+        </div>
 
-      <button class="btn btn-primary" style="width:100%;margin-top:8px" :disabled="loading" @click="onSubmit">
-        {{ loading ? '提交中...' : mode === 'login' ? '立即登录' : '注册并登录' }}
-      </button>
+        <button type="submit" class="btn btn-primary" style="width:100%;margin-top:8px" :disabled="loading">
+          {{ loading ? '提交中...' : mode === 'login' ? '立即登录' : '注册并登录' }}
+        </button>
+      </form>
 
       <div v-if="showDemo" class="demo">
         <div class="muted" style="font-size:12px;margin-bottom:8px">演示普通用户（密码统一 <code>123456</code>）</div>

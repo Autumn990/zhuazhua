@@ -2,7 +2,7 @@ CREATE DATABASE IF NOT EXISTS zhuazhua DEFAULT CHARACTER SET utf8mb4 COLLATE utf
 USE zhuazhua;
 SET NAMES utf8mb4;
 
-DROP TABLE IF EXISTS audit_log, post_report, post_comment, post_like, post, follow, daily_stat, mq_consume_log,
+DROP TABLE IF EXISTS user_address, audit_log, post_report, post_comment, post_like, post, follow, daily_stat, mq_consume_log,
   mall_order, supply_order, flash_activity, mall_product, application_timeline, adoption_application, adoption_notice,
   pet_favorite, pet_submission, pet, message, sign_in, `user`, shelter;
 
@@ -25,7 +25,7 @@ CREATE TABLE `user` (
   nickname VARCHAR(32) NOT NULL, avatar VARCHAR(255),
   gender TINYINT DEFAULT 0 COMMENT '0未知 1男 2女',
   city VARCHAR(32), bio VARCHAR(200),
-  role VARCHAR(20) NOT NULL DEFAULT 'USER' COMMENT 'USER / SHELTER_ADMIN',
+  role VARCHAR(20) NOT NULL DEFAULT 'USER' COMMENT 'USER / SHELTER_ADMIN / PLATFORM_ADMIN',
   shelter_id BIGINT NULL COMMENT '管理员所属救助站',
   points INT NOT NULL DEFAULT 0,
   status TINYINT NOT NULL DEFAULT 1,
@@ -47,7 +47,8 @@ CREATE TABLE message (
   title VARCHAR(100) NOT NULL, content VARCHAR(500), ref_id BIGINT,
   is_read TINYINT NOT NULL DEFAULT 0,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_user_read (user_id, is_read)
+  KEY idx_user_read (user_id, is_read),
+  KEY idx_user_time (user_id, create_time, id)
 ) COMMENT '消息中心';
 
 CREATE TABLE pet (
@@ -63,7 +64,8 @@ CREATE TABLE pet (
   source TINYINT NOT NULL DEFAULT 0 COMMENT '0救助站 1个人送养',
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_shelter_status (shelter_id, status), KEY idx_filter (species, gender, status)
+  KEY idx_shelter_status (shelter_id, status), KEY idx_filter (species, gender, status),
+  KEY idx_status_time (status, create_time, id)
 ) COMMENT '宠物档案';
 
 CREATE TABLE pet_submission (
@@ -120,7 +122,8 @@ CREATE TABLE mall_product (
   status TINYINT NOT NULL DEFAULT 1 COMMENT '0下架 1上架',
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_shelter (shelter_id)
+  KEY idx_shelter (shelter_id),
+  KEY idx_status_sales (status, sales, id)
 ) COMMENT '公益商品';
 
 CREATE TABLE flash_activity (
@@ -141,15 +144,17 @@ CREATE TABLE mall_order (
   order_no BIGINT NOT NULL, activity_id BIGINT NOT NULL, product_id BIGINT NOT NULL,
   shelter_id BIGINT NOT NULL, user_id BIGINT NOT NULL,
   amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-  status TINYINT NOT NULL DEFAULT 0 COMMENT '0异步生成中 1待发货 2已发货 3已完成 4失败',
+  status TINYINT NOT NULL DEFAULT 0 COMMENT '0异步生成中 1待发货 2已发货 3已完成 4失败 5待支付 6已取消',
+  active_flag TINYINT AS (IF(status IN (4, 6), NULL, 1)) STORED COMMENT '有效单唯一标记(4失败/6取消为NULL)',
   fail_reason VARCHAR(200),
   receiver VARCHAR(32), receiver_phone VARCHAR(11), address VARCHAR(255),
   logistics_company VARCHAR(32), logistics_no VARCHAR(64), ship_time DATETIME,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_order_no (order_no),
-  UNIQUE KEY uk_activity_user (activity_id, user_id) COMMENT '一人一单最终兜底',
-  KEY idx_user (user_id), KEY idx_shelter_status (shelter_id, status)
+  UNIQUE KEY uk_activity_user (activity_id, user_id, active_flag) COMMENT '一人一单最终兜底（取消/失败可重抢）',
+  KEY idx_user (user_id), KEY idx_shelter_status (shelter_id, status),
+  KEY idx_status_time (status, create_time)
 ) COMMENT '公益订单';
 
 CREATE TABLE supply_order (
@@ -161,13 +166,14 @@ CREATE TABLE supply_order (
   quantity INT NOT NULL DEFAULT 1,
   unit_price DECIMAL(10,2) NOT NULL DEFAULT 0,
   amount DECIMAL(10,2) NOT NULL DEFAULT 0,
-  status TINYINT NOT NULL DEFAULT 1 COMMENT '1待发货 2已发货 3已完成',
+  status TINYINT NOT NULL DEFAULT 1 COMMENT '0待支付 1待发货 2已发货 3已完成 4已取消',
   receiver VARCHAR(32), receiver_phone VARCHAR(11), address VARCHAR(255),
   logistics_company VARCHAR(32), logistics_no VARCHAR(64), ship_time DATETIME,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uk_order_no (order_no),
-  KEY idx_user (user_id), KEY idx_shelter_status (shelter_id, status), KEY idx_product (product_id)
+  KEY idx_user (user_id), KEY idx_shelter_status (shelter_id, status), KEY idx_product (product_id),
+  KEY idx_status_time (status, create_time)
 ) COMMENT '宠物用品售卖订单';
 
 CREATE TABLE mq_consume_log (
@@ -184,7 +190,8 @@ CREATE TABLE post (
   like_count INT NOT NULL DEFAULT 0, comment_count INT NOT NULL DEFAULT 0,
   status TINYINT NOT NULL DEFAULT 1 COMMENT '0已下架 1正常',
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_user (user_id), KEY idx_city_time (city, create_time)
+  KEY idx_user (user_id), KEY idx_city_time (city, create_time),
+  KEY idx_status_time (status, create_time)
 ) COMMENT '社区动态';
 
 CREATE TABLE post_like (
@@ -205,7 +212,8 @@ CREATE TABLE follow (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   user_id BIGINT NOT NULL, follow_user_id BIGINT NOT NULL,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_follow (user_id, follow_user_id)
+  UNIQUE KEY uk_follow (user_id, follow_user_id),
+  KEY idx_follow_target (follow_user_id, id)
 ) COMMENT '关注';
 
 CREATE TABLE post_report (
@@ -214,7 +222,8 @@ CREATE TABLE post_report (
   reason VARCHAR(200) NOT NULL, status TINYINT NOT NULL DEFAULT 0 COMMENT '0待处理 1已下架 2已驳回',
   handle_remark VARCHAR(300), handler_id BIGINT, handle_time DATETIME,
   create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_shelter_status (shelter_id, status)
+  KEY idx_shelter_status (shelter_id, status),
+  KEY idx_post_reporter (post_id, reporter_id, status)
 ) COMMENT '违规举报';
 
 CREATE TABLE daily_stat (
@@ -247,3 +256,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
     KEY idx_audit_operator (operator_id, create_time),
     KEY idx_audit_action (action)
 ) COMMENT '敏感操作审计日志';
+
+CREATE TABLE IF NOT EXISTS user_address (
+  id BIGINT PRIMARY KEY AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  receiver VARCHAR(32) NOT NULL COMMENT '收货人姓名',
+  receiver_phone VARCHAR(11) NOT NULL COMMENT '收货手机号',
+  address VARCHAR(128) NOT NULL COMMENT '详细收货地址',
+  tag VARCHAR(16) DEFAULT NULL COMMENT '标签：家/公司/学校等',
+  is_default TINYINT NOT NULL DEFAULT 0 COMMENT '1默认地址 0普通',
+  create_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  update_time DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_user_default (user_id, is_default, id)
+) COMMENT '用户收货地址簿';

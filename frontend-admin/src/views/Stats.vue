@@ -30,8 +30,13 @@
 
 <script setup>
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import * as echarts from 'echarts'
+import * as echarts from 'echarts/core'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
 import http from '@/api/http'
+
+echarts.use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer])
 
 const days = ref(30)
 const trendRef = ref(null)
@@ -80,12 +85,14 @@ async function loadTrend() {
 const onResize = () => charts.forEach((c) => c.resize())
 
 onMounted(async () => {
-  await loadTrend()
-  const cat = await http.get('/admin/stats/category')
-  await nextTick()
-  makePie(speciesRef.value, cat.petSpecies)
-  makePie(statusRef.value, cat.petStatus)
-  makePie(orderRef.value, cat.orderCategory)
+  try {
+    await loadTrend()
+    const cat = await http.get('/admin/stats/category')
+    await nextTick()
+    makePie(speciesRef.value, cat.petSpecies)
+    makePie(statusRef.value, cat.petStatus)
+    makePie(orderRef.value, cat.orderCategory)
+  } catch { /* error shown by interceptor */ }
   window.addEventListener('resize', onResize)
 })
 

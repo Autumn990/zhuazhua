@@ -39,7 +39,11 @@
         </div>
       </div>
     </div>
-    <div v-else class="empty-box">{{ loading ? '加载中...' : '还没有送养申请，发布一只等待领养的毛孩子吧' }}</div>
+      <div v-else-if="loadError" class="empty-box">
+        <div style="margin-bottom:10px">{{ loadError }}</div>
+        <button class="btn btn-primary btn-sm" @click="load">重新加载</button>
+      </div>
+      <div v-else class="empty-box">{{ loading ? '加载中...' : '还没有送养申请，发布一只等待领养的毛孩子吧' }}</div>
   </div>
 </template>
 
@@ -57,17 +61,21 @@ const tabs = [
 const status = ref('')
 const list = ref([])
 const loading = ref(false)
+const loadError = ref('')
 
 const stClass = (s) => ({ 0: 'tag-orange', 1: 'tag-green', 2: 'tag-red', 3: '' }[s] || '')
 const fmtTime = (v) => (v ? String(v).replace('T', ' ').slice(0, 16) : '-')
 
 async function load() {
   loading.value = true
+  loadError.value = ''
   try {
     const res = await http.get('/api/pet-submissions/mine', {
       params: { status: status.value === '' ? undefined : status.value, page: 1, size: 50 },
     })
     list.value = res.list || []
+  } catch (err) {
+    loadError.value = err?.message || '加载失败，请稍后重试'
   } finally {
     loading.value = false
   }

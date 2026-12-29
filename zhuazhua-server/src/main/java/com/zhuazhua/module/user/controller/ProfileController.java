@@ -52,7 +52,10 @@ public class ProfileController {
         u.setBio(f.getBio());
         userMapper.updateById(u);
         if (nickname != null) {
-            redis.opsForHash().put(SessionKeys.TOKEN_PREFIX + RefreshTokenInterceptor.extractToken(req), "nickname", nickname);
+            String tokenKey = SessionKeys.TOKEN_PREFIX + RefreshTokenInterceptor.extractToken(req);
+            if (Boolean.TRUE.equals(redis.hasKey(tokenKey))) {
+                redis.opsForHash().put(tokenKey, "nickname", nickname);
+            }
         }
         return Result.ok(userMapper.selectById(u.getId()));
     }
@@ -84,10 +87,10 @@ public class ProfileController {
         return Result.ok(messageService.page(UserHolder.userId(), type, page, size));
     }
 
-    @Operation(summary = "未读消息数")
+    @Operation(summary = "未读消息数（含分类汇总 byType）")
     @GetMapping("/messages/unread-count")
-    public Result<Map<String, Long>> unread() {
-        return Result.ok(Map.of("count", messageService.unreadCount(UserHolder.userId())));
+    public Result<Map<String, Object>> unread() {
+        return Result.ok(messageService.unreadSummary(UserHolder.userId()));
     }
 
     @Operation(summary = "标记单条已读")

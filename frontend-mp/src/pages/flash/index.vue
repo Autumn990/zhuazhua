@@ -11,7 +11,7 @@
     </div>
 
     <div class="cat-row">
-      <button v-for="c in ['全部', '宠物粮', '驱虫药', '保暖窝']" :key="c" class="cat-pill" :class="{ active: cat === c }" @click="cat = c">
+      <button v-for="c in catOptions" :key="c" class="cat-pill" :class="{ active: cat === c }" @click="cat = c">
         {{ c }}
       </button>
     </div>
@@ -92,13 +92,18 @@ const sorted = computed(() => activities.value.slice().sort((x, y) => {
   if (px === 'ENDED') return new Date(y.endTime) - new Date(x.endTime)
   return 0
 }))
-const filtered = computed(() => cat.value === '全部' ? sorted.value : sorted.value.filter((a) => (a.title + a.productName).includes(cat.value.slice(0, 2))))
+const catOptions = computed(() => {
+  const set = new Set(['宠物粮', '驱虫药', '保暖窝'])
+  activities.value.forEach((a) => { if (a.category) set.add(a.category) })
+  return ['全部', ...set]
+})
+const filtered = computed(() => cat.value === '全部' ? sorted.value : sorted.value.filter((a) => (a.category ? a.category === cat.value : (a.title + a.productName).includes(cat.value.slice(0, 2)))))
 const waitCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'NOT_STARTED').length)
 const liveCount = computed(() => sorted.value.filter((a) => livePhase(a) === 'ONGOING').length)
 const pct = (a) => (!a.totalStock ? 0 : Math.min(100, Math.round(((a.totalStock - a.remainStock) / a.totalStock) * 100)))
 
 async function refreshActivities() {
-  if (refreshing) return
+  if (refreshing || document.hidden) return
   refreshing = true
   try { activities.value = (await http.get('/api/mall/activities')) || [] } catch { /* retain last known server phase during transient network errors */ }
   finally { refreshing = false }

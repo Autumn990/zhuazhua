@@ -8,6 +8,8 @@ import com.zhuazhua.module.pet.dto.PetQuery;
 import com.zhuazhua.module.pet.entity.Pet;
 import com.zhuazhua.module.pet.mapper.PetMapper;
 import com.zhuazhua.module.pet.service.PetService;
+import com.zhuazhua.security.LoginUser;
+import com.zhuazhua.security.RequireRole;
 import com.zhuazhua.security.UserHolder;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,6 +20,7 @@ import java.util.List;
 import java.util.Set;
 
 @Tag(name = "后台-宠物")
+@RequireRole(LoginUser.ROLE_SHELTER_ADMIN)
 @RestController
 @RequestMapping("/admin/pets")
 public class AdminPetController {

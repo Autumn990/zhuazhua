@@ -10,7 +10,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -22,6 +24,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,6 +34,12 @@ import java.util.UUID;
 public class UploadController {
     private static final Set<String> EXT = Set.of("jpg", "jpeg", "png", "gif", "webp");
     private static final long MAX_SIZE = 5L * 1024 * 1024;
+    private static final DefaultRedisScript<Long> INCR_EXPIRE = new DefaultRedisScript<>();
+
+    static {
+        INCR_EXPIRE.setLocation(new ClassPathResource("lua/incr-expire.lua"));
+        INCR_EXPIRE.setResultType(Long.class);
+    }
     @Value("${zhuazhua.upload-dir:./uploads}")
     private String uploadDir;
     @Value("${zhuazhua.private-upload-dir:./private-uploads}")
@@ -93,10 +102,7 @@ public class UploadController {
             return;
         }
         String key = "upload:rl:" + uid;
-        Long cnt = redis.opsForValue().increment(key);
-        if (cnt != null && cnt == 1L) {
-            redis.expire(key, Duration.ofMinutes(1));
-        }
+        Long cnt = redis.execute(INCR_EXPIRE, Collections.singletonList(key), "60");
         if (cnt != null && cnt > rateLimitPerMinute) {
             throw new BizException("上传过于频繁，请稍后再试");
         }

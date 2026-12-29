@@ -34,7 +34,9 @@
       </select>
     </div>
 
-    <button class="mp-btn mp-btn-primary" style="margin-top:6px" @click="submit">发布动态</button>
+    <button class="mp-btn mp-btn-primary" style="margin-top:6px" :disabled="submitting || uploading" @click="submit">
+      {{ submitting ? '发布中...' : '发布动态' }}
+    </button>
   </div>
 </template>
 
@@ -49,6 +51,7 @@ const topics = ['领养日记', '同城救助', '毛孩子日常', '科学养宠
 const userCity = normalizeCity(getUser()?.city)
 const form = reactive({ content: '', city: ALL_CITIES.includes(userCity) ? userCity : '上海', topic: '领养日记', images: [], cover: '' })
 const uploading = ref(false)
+const submitting = ref(false)
 
 async function onPickImages(e) {
   const files = Array.from(e.target.files || [])
@@ -78,14 +81,20 @@ function removeImage(i) {
 }
 
 async function submit() {
+  if (submitting.value) return
   if (!form.content.trim()) return toast('请输入动态内容')
   if (uploading.value) return toast('图片上传中，请稍候')
-  await http.post('/api/posts', {
-    content: form.content, city: form.city, topic: form.topic,
-    images: form.images, cover: form.cover || form.images[0] || '',
-  })
-  toast('发布成功')
-  router.replace('/pages/community/index')
+  submitting.value = true
+  try {
+    await http.post('/api/posts', {
+      content: form.content, city: form.city, topic: form.topic,
+      images: form.images, cover: form.cover || form.images[0] || '',
+    })
+    toast('发布成功')
+    router.replace('/pages/community/index')
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
